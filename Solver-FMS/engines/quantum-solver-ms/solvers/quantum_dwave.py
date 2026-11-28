@@ -37,7 +37,7 @@ def solve_with_dwave(sub_requests: List[RoutingRequest]) -> RoutingResponse:
         Q = {vehiculo.id: vehiculo.capacity for vehiculo in request.vehicles}
 
         q = {c.id: c.demand for c in clientes}
-        c = {u.id: {v.id: u.euclidean_distance(v) for v in nodos} for u in nodos}
+        c = {u.id: {v.id: request.distance(u, v) for v in nodos} for u in nodos}
 
         # 2. Variables binarias de arcos/asignaciones y cargas enteras.
         cqm = ConstrainedQuadraticModel()
@@ -157,7 +157,7 @@ def solve_with_dwave(sub_requests: List[RoutingRequest]) -> RoutingResponse:
 
     execution_time_ms = round((time.perf_counter() - t0) * 1000, 3) # Tiempo total de ejecución en milisegundos
 
-    # Las rutas internas de los superclientes se agregan en evaluation_service.
+    # evaluation_service expande los grupos y recalcula las rutas sobre clientes originales.
     return RoutingResponse(
         instance_name="Delivera_Quantum_DWave_Global",
         solver_used="D-Wave Leap Hybrid Solver",
