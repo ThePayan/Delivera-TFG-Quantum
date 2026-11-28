@@ -17,6 +17,7 @@ public enum TypeSolver {
     ANNEALING,
     QISKIT,
     DWAVE,
+    HGS,
     AMPLIFY,
     SQBM
 }

@@ -78,6 +78,10 @@ It happens in `EngineDispatcher`, before sending the problem to the engine:
    must not run a configuration nobody asked for.
 4. A `required` one with neither default nor sent value returns **400**.
 
+An optional parameter without a default is left out of the resolved map. This applies to
+`QISKIT.quantumTimeoutSeconds`: omission lets the engine choose its adaptive budget. Sending an
+explicit value overrides it. The contract adapter must preserve that omission.
+
 The engine therefore always receives the complete configuration. It lives in the dispatcher and not
 in the controller because it is an invariant: any entry path (direct request or instance load)
 reaches the engine with the same contract.
@@ -140,6 +144,17 @@ fms:
 No Java class changes: the HTTP client, the dispatch, the catalogue and the parameter resolution are
 derived from that block. `enabled: false` removes an engine from the catalogue without deleting its
 configuration.
+
+An engine with other paths declares them in the same block:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `path` | `/api/v1/engine/solve` | Where the gateway sends the problem to solve |
+| `health-path` | `/actuator/health` | What the health probe calls |
+| `analyze-path` | not set | Analysis without solving, behind `POST /api/v1/fms/routing/analyze`. Without it, that endpoint answers 400 for the solver |
+
+The Python engine of the quantum line uses all three: `/health` for its health, and its own paths
+for solving (`HGS`) and analysing (`QISKIT` and `DWAVE`).
 
 An engine may ignore the `parameters` map it receives entirely (that is what the greedy one does). If
 it wants to use it, the only rule is that **its defaults match the declared ones**: otherwise the
