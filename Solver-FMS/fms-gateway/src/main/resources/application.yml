@@ -30,7 +30,12 @@ fms:
   # its constant to the TypeSolver enum and a block here; no Java class changes.
   engines:
     random:
+      # Off by default: its container is only created with the "random" Compose
+      # profile. While disabled it is left out of the catalogue, so the frontend
+      # does not show it. Turn it back on with FMS_ENGINES_RANDOM_ENABLED=true.
+      enabled: ${FMS_ENGINES_RANDOM_ENABLED:false}
       url: http://random-engine:8092
+      path: /api/v1/engine/solve
       display-name: Random
       description: Assigns customers to vehicles at random while honouring capacity. Serves as the comparison baseline
       strategy: Baseline
@@ -51,6 +56,7 @@ fms:
           max: 281474976710655
     greedy:
       url: http://greedy-engine:8091
+      path: /api/v1/engine/solve
       display-name: Greedy
       description: Nearest-neighbour constructive heuristic with assignment to the closest depot
       strategy: Constructive heuristic
@@ -61,6 +67,7 @@ fms:
       parameters: []
     genetic:
       url: http://genetic-engine:8093
+      path: /api/v1/engine/solve
       display-name: Genetic Algorithm
       description: Evolutionary metaheuristic with BCRC crossover, intra- and inter-depot mutations, Prins' optimal split and local search
       strategy: Metaheuristic
@@ -187,6 +194,7 @@ fms:
 
     annealing:
       url: http://annealing-engine:8094
+      path: /api/v1/engine/solve
       display-name: Simulated Annealing
       description: Single-solution metaheuristic with the Metropolis criterion, intra- and inter-depot neighbourhoods, Prins' optimal split and periodic local search. Stops on a time budget and returns the anytime curve
       strategy: Metaheuristic
@@ -304,13 +312,15 @@ fms:
           min: 0
           max: 281474976710655
     # The two quantum backends of the quantum line's engine (cqvrp). Both point to the same
-    # service, which picks the backend per request. The defaults below mirror cqvrp's own (its
-    # X-* headers), so each descriptor matches the run that happens. The engine still speaks
-    # the cqvrp contract, not /api/v1/engine/solve, so solving through the gateway fails until
-    # that adapter exists; FMS_ENGINES_QISKIT_ENABLED=false or FMS_ENGINES_DWAVE_ENABLED=false
-    # hide them.
+    # service, each through its own Delivera-contract endpoint (/api/v2/QISKIT/solve and
+    # /api/v2/DWAVE/solve), and share its initial viability filter as their analysis. The
+    # defaults below mirror the engine's own, so each descriptor matches the run that happens.
+    # FMS_ENGINES_QISKIT_ENABLED=false or FMS_ENGINES_DWAVE_ENABLED=false hide them.
     qiskit:
       url: http://quantum-engine:8095
+      path: /api/v2/QISKIT/solve
+      health-path: /health
+      analyze-path: /api/v2/quantum-routing/analyze
       display-name: Quantum QAOA (Qiskit)
       description: >-
         Hybrid quantum-classical solver of the quantum line (cqvrp). It splits the instance by
@@ -359,6 +369,9 @@ fms:
           default-value: false
     dwave:
       url: http://quantum-engine:8095
+      path: /api/v2/DWAVE/solve
+      health-path: /health
+      analyze-path: /api/v2/quantum-routing/analyze
       display-name: Quantum hybrid (D-Wave Leap)
       description: >-
         Hybrid quantum-classical solver of the quantum line (cqvrp) on D-Wave's cloud. It splits
@@ -384,6 +397,115 @@ fms:
           default-value: 60
           min: 1
           max: 300
+    # Classical solver of the quantum line's engine: PyVRP's hybrid genetic search, which
+    # already speaks the Delivera contract through its own endpoint.
+    hgs:
+      url: http://quantum-engine:8095
+      path: /api/v1/HGS-ADC/solve
+      health-path: /health
+      display-name: HGS (PyVRP)
+      description: >-
+        PyVRP's hybrid genetic search (HGS) for the heterogeneous fleet of each depot: a population
+        of solutions evolved by crossover and intensive local search. One of the strongest
+        classical methods for vehicle routing. It stops on a time budget and can let each vehicle
+        make several trips
+      strategy: Metaheuristic
+      technology: Python 3.14 / FastAPI + PyVRP 0.14
+      version: 1.0.0
+      deterministic: false
+      order: 45
+      parameters:
+        - name: classicalTimeLimit
+          description: >-
+            Search time in seconds; decimals are accepted. PyVRP uses all of it, so it bounds the
+            response time
+          type: DECIMAL
+          default-value: 5.0
+          min: 0.1
+          max: 300
+        - name: seed
+          description: >-
+            Seed of the search. If not sent, the engine uses 42, so a run is only repeatable with
+            the same seed and the same time budget on a similar machine
+          type: INTEGER
+          min: 0
+          max: 2147483647
+        - name: maxVehicleRepetition
+          description: >-
+            Maximum number of trips per vehicle, the first one included. 1 means each vehicle
+            makes a single trip
+          type: INTEGER
+          default-value: 1
+          min: 1
+          max: 10
+    # Experimental: not a container of the compose. It is the annealer experiment of
+    # experimentation/annealing, started by hand on the host with its own token
+    # (docs/annealer-experiment.md), so the default URL points at the host machine.
+    amplify:
+      url: http://host.docker.internal:8096
+      display-name: QUBO on Amplify AE
+      description: >-
+        Splits the instance classically (each customer to its nearest depot, then angular sweep
+        groups) and solves every group as a single-depot CVRP written as a QUBO on Fixstars
+        Amplify AE, a GPU annealer. A group the annealer cannot solve falls back to a sweep
+        heuristic. Maximum route duration is not modelled
+      strategy: QUBO annealing (decomposition + annealer)
+      technology: Python 3.11 / FastAPI + Fixstars Amplify SDK 1.7
+      version: 0.1.0
+      deterministic: false
+      order: 60
+      parameters:
+        - name: timeLimitMs
+          description: >-
+            Time of each annealer call, in milliseconds. There is one call per group, plus a
+            retry with one more vehicle when a group comes back infeasible. The free plan
+            allows up to 10 s per call
+          type: INTEGER
+          default-value: 3000
+          min: 100
+          max: 10000
+        - name: maxCustomersPerSubproblem
+          description: >-
+            Customers per QUBO group. Larger groups let the annealer optimise more routes
+            together and lower the gap (p01: 23.6 % with 8, 5.6 % with 20), at the cost of more
+            binary variables per call
+          type: INTEGER
+          default-value: 20
+          min: 1
+          max: 30
+    # Same engine and decomposition as AMPLIFY; only the annealer changes.
+    sqbm:
+      url: http://host.docker.internal:8096
+      display-name: QUBO on Toshiba SQBM+
+      description: >-
+        Same classical decomposition and QUBO as AMPLIFY (nearest depot, angular sweep groups,
+        one single-depot CVRP per group), solved on Toshiba SQBM+ (simulated bifurcation)
+        through Fixstars Amplify, with constraints sent natively (Qplib mode). In the 18/11/2026
+        tests it only found feasible solutions for groups of about 9 customers or fewer; any
+        group it cannot solve falls back to a sweep heuristic, which the engine logs
+      strategy: QUBO annealing (decomposition + simulated bifurcation)
+      technology: Python 3.11 / FastAPI + Fixstars Amplify SDK 1.7 + Toshiba SQBM+ 2
+      version: 0.1.0
+      deterministic: false
+      order: 70
+      parameters:
+        - name: timeLimitMs
+          description: >-
+            Time of each SQBM+ call, in milliseconds. One call per group, plus up to two
+            retries with one more vehicle when a group comes back infeasible. The free plan
+            allows up to 10 s per call
+          type: INTEGER
+          default-value: 3000
+          min: 100
+          max: 10000
+        - name: maxCustomersPerSubproblem
+          description: >-
+            Customers per QUBO group. SQBM+ only found feasible routes for small groups, so the
+            default is lower than in AMPLIFY
+          type: INTEGER
+          default-value: 8
+          min: 1
+          max: 30
 
 springdoc:
   api-docs:
