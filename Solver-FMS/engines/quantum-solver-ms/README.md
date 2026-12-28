@@ -200,8 +200,9 @@ El resultado declara `objective: "DISTANCE"`, `distanceWeight: 1`, `timeCost: 0`
 y `departureCost: 0`. Los dos últimos campos reservan los componentes futuros de
 tiempo y salida. Son informativos y todavía no son parámetros configurables.
 `scheduleValidated: false` indica que no se calculan horarios, recargas ni duración
-acumulada de jornada. Por ello se rechazan `maxDuration` y `serviceDuration`
-distintos de cero, en lugar de ignorarlos. Pueden omitirse o ser `null` o cero.
+acumulada de jornada. `maxDuration` limita cada ruta por separado: su distancia más el
+`serviceDuration` de sus clientes. El servicio no se suma al coste. Ambos campos pueden
+omitirse o ser `null` o cero.
 
 Si no se encuentra una solución completa dentro del tiempo y las restricciones,
 se devuelve `isFeasible: false`, `totalCost: null`, `routes: []` y el motivo en

@@ -57,10 +57,9 @@ Each engine has its **own copy** of `CustomerDto`, `DepotDto`, `VehicleDto`, `Ro
 model, not the HTTP contract: the DTOs remain each engine's own.
 
 The practical consequence: **an engine only understands the fields its copy declares**. The gateway
-sends `DepotDto.maxDuration` and `CustomerDto.serviceDuration`, but only the genetic and annealing
-engines declare them; greedy and random silently ignore them. This works because Spring Boot
-disables `FAIL_ON_UNKNOWN_PROPERTIES` by default, so an extra field does not break
-deserialisation. The same happens in the other direction: only the annealing engine returns
+sends `DepotDto.maxDuration` and `CustomerDto.serviceDuration`, and every engine declares them. A
+copy that did not would silently ignore them, because Spring Boot disables
+`FAIL_ON_UNKNOWN_PROPERTIES` by default, so an extra field does not break deserialisation. The same happens in the other direction: only the annealing engine returns
 `trace`, and the gateway declares it optional in its `RoutingResponse` to let it through.
 
 If you add a field to the contract, bear this in mind: **it has to be replicated in the copy of

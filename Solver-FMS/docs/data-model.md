@@ -90,7 +90,7 @@ split never prefers using more routes than necessary, because splitting a route 
 |---|---|---|
 | `problemId` | `String` | The same as in the request |
 | `status` | `String` | `"COMPLETED"` |
-| `solverUsed` | `String` | `"RANDOM"`, `"GREEDY"`, `"GENETIC"` or `"ANNEALING"` |
+| `solverUsed` | `String` | `"RANDOM"`, `"GREEDY"`, `"GENETIC"`, `"ANNEALING"`, `"HGS"`, `"QISKIT"` or `"DWAVE"`. The quantum solvers return `"HGS"` when the classical fallback solved the problem |
 | `totalCost` | `Double` | Sum of `totalDistance` over all routes |
 | `computationTimeMs` | `Long` | Engine solving time |
 | `seed` | `Long` | Seed the solver ran with. Absent in deterministic solvers |
@@ -181,6 +181,10 @@ variants later.
 | Maximum route duration | `DepotDto.maxDuration` | Yes | Yes | Yes |
 | Number of vehicles per depot | Count of `vehicles` | No | No | Yes |
 | Time windows | Not propagated | No | No | No |
+
+The annealing engine honours the same constraints as the genetic one. PyVRP (`HGS`) honours all of
+them too, except time windows. The quantum circuits do not model the maximum duration: a quantum
+candidate with a route over the limit is discarded, and if none is left PyVRP solves the problem.
 
 This table matters when comparing costs: **an engine that ignores constraints solves an easier
 problem and gives lower costs that are not comparable**. See [benchmark.md](benchmark.md).

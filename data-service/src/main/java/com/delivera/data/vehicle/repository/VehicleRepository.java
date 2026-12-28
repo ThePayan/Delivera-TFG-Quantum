@@ -30,7 +30,7 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     List<VehicleDto> findDTOsByCompanyId(UUID companyId);
 
     @Query("""
-        SELECT newcom.delivera.data.fms.dto.solver.data.VehicleDto(
+        SELECT new com.delivera.data.fms.dto.solver.data.VehicleDto(
             v.id,
             v.capacity,
             v.depot.id

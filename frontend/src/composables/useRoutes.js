@@ -94,8 +94,8 @@ export function useRoutes() {
         addDepots, 
         drawRoutes,
         unmountMap,
-        addRootSolutionToMap,
-        unmountRootLayer,
+        clearSolution,
+        clearSolutions,
         benchmarkAccumulateRealCostBySlotAndSolver
         
     } = mapUtils
@@ -107,7 +107,7 @@ export function useRoutes() {
         selectedBenchmark,
         allBenchmarkError,
         deliveryWindowConfig,
-        loadInitialData: loadInitialData,
+        loadInitialData,
         isBenchmark,
         isCustomMode
     } = dataUtils
@@ -122,6 +122,9 @@ export function useRoutes() {
     } = groupingUtils
     const solverUtils = useRoutesSolver(wizard,modesUtils, groupingUtils)
     const validationUtils = useRoutesValidation(solverUtils, groupingUtils, dataUtils)
+
+    // Las rutas del mapa y su distancia real también son de las ranuras con las que se calcularon.
+    watch(solverUtils.slotRows, () => clearSolutions({layerOverlay}))
     const { validationRows, validateSlots, resetValidation } = validationUtils
     const {executeAllSelected,executeSlots, getSolverDistance, routesBySolver, routesErrors, paramsErrors} = solverUtils
     const { t } = useI18n() 
@@ -149,6 +152,8 @@ export function useRoutes() {
         .forEach(([slotId,v]) => {
             Object.entries(v).forEach(([solverType,metrics]) => {
                 const solverDistance = getSolverDistance({slotId, solverType})
+                // Sin solución vigente (se está repitiendo, o falló) no hay nada que comparar.
+                if (solverDistance === undefined) return
                 result.push({
                     id: slotId, 
                     solverType: t(`routes.solvers.${solverType}.name`), 
@@ -331,7 +336,7 @@ export function useRoutes() {
         initialCustomerLayer = null
         initalDepotLayer = null
         finalDepotLayer = null
-        unmountRootLayer({layerOverlay})
+        clearSolutions({layerOverlay})
         unmountMap(map,layersBySolver,layerOverlay)
     })
 
@@ -376,6 +381,12 @@ export function useRoutes() {
     }
 
     async function  runSolvers() {
+        // Si alguno falla al repetirlo, no deben quedar en el mapa sus rutas anteriores.
+        for (const slotRow of solverUtils.slotRows.value) {
+            solverUtils.getSolverNames()
+                .filter(name => slotRow[name])
+                .forEach(solverType => clearSolution({slotId: slotRow.id, solverType}))
+        }
         if (isBenchmark()) {
             // drawRoutes --> This will calculate OSMR routes, however benchmarks have clients in the ocean and sea, so it will not draw any route.
             executeSlots({
@@ -385,8 +396,11 @@ export function useRoutes() {
                 urlBase: `/fms/routing/solve/benchmarks/${selectedBenchmark.value}/cluster`
             })
         } else {
-            executeSlots({data, layersBySolver, drawFunction: drawRoutes })
-            .then(() => addRootSolutionToMap({map, layerOverlay}))
+            executeSlots({
+                data,
+                layersBySolver,
+                drawFunction: solution => drawRoutes({...solution, map, layerOverlay})
+            })
         }
         
         

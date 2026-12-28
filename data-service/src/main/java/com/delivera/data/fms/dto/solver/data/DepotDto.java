@@ -14,8 +14,17 @@ public record DepotDto(
         Double lng,
 
         @Schema(description = "Indice del deposito en la matriz de distancias", example = "0")
-        Integer matrixIndex
+        Integer matrixIndex,
+
+        @Schema(description = "Duracion maxima de una ruta que sale del deposito, en las unidades "
+                + "de la matriz de distancias. Ausente o 0 es sin limite", example = "200")
+        Double maxDuration
 )implements Coordinates{
+
+        /** Deposito sin limite de duracion, como los de las empresas. */
+        public DepotDto(String id, Double lat, Double lng, Integer matrixIndex) {
+                this(id, lat, lng, matrixIndex, null);
+        }
 
         @Override
         public Double getLat() {

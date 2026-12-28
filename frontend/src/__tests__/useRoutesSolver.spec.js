@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 // La URL de jsdom no entiende rutas de fichero: se usa la de Node.
 import { fileURLToPath, URL as NodeURL } from 'node:url'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { parse } from 'yaml'
 
@@ -177,5 +177,85 @@ describe('useRoutesSolver — parámetros enviados al solver', () => {
     updateSolverValues('GENETIC', { seed: 0 })
 
     expect(getSolverParamsValues('GENETIC')).toEqual({ seed: 0 })
+  })
+})
+
+describe('useRoutesSolver — resultados de cada ejecución', () => {
+  const slot = (customer) => ({ customers: new Set([customer]), depots: new Set(['d1']) })
+
+  function setupWithSlots() {
+    postMock.mockReset()
+    postMock.mockResolvedValue(undefined)
+    const slots = ref([slot('pedido-de-empresa')])
+    const modes = { isComparisonMode: () => true, isCustomMode: () => false }
+    const phases = {
+      disabledNextPhases: vi.fn(), goToPhase: vi.fn(), allowNextPhase: vi.fn(),
+      getCurrentPhaseName: () => 'selectSolvers',
+    }
+    const groups = { countSlots: () => slots.value.length, getSlotInstance: (id) => slots.value[id] }
+    const utils = useRoutesSolver(phases, modes, groups)
+    // Lo que hace post() con una respuesta correcta: guardar lo que devuelve la función.
+    const answer = (call, totalCost) => { call[3].value = call[6]({ totalCost, routes: [] }) }
+    const launch = () => {
+      utils.promiseExecuteSolver(0, {}, 'GREEDY')
+      return postMock.mock.calls.at(-1)
+    }
+    const distance = () => utils.getSolverDistance({ slotId: 0, solverType: 'GREEDY' })
+    return { utils, slots, answer, launch, distance }
+  }
+
+  it('al repetir un solver se ve el resultado nuevo, no el primero', () => {
+    const { answer, launch, distance } = setupWithSlots()
+
+    answer(launch(), 2223.68)
+    answer(launch(), 576.87)
+
+    expect(distance()).toBe(576.87)
+  })
+
+  it('al cambiar los datos se olvidan los resultados anteriores', async () => {
+    const { slots, answer, launch, distance } = setupWithSlots()
+    answer(launch(), 2223.68)
+
+    slots.value = [slot('cliente-de-p01')]
+    await nextTick()
+
+    expect(distance()).toBeUndefined()
+  })
+
+  it('una respuesta que llega tarde no se cuela en los datos nuevos', async () => {
+    const { slots, answer, launch, distance } = setupWithSlots()
+    const slowCall = launch()
+
+    slots.value = [slot('cliente-de-p01')]
+    await nextTick()
+    answer(slowCall, 2223.68)
+
+    expect(distance()).toBeUndefined()
+  })
+
+  it('si el solver falla al repetirlo no se queda el resultado viejo', async () => {
+    const { utils, answer, launch, distance } = setupWithSlots()
+    answer(launch(), 2223.68)
+
+    utils.slotRows.value[0].GREEDY = true
+    await utils.executeSlots({ data: ref({ customers: [], depots: [] }), layersBySolver: ref({}) })
+
+    expect(distance()).toBeUndefined()
+  })
+
+  it('aguanta el momento en que hay grupos nuevos pero aún no tienen ranura', async () => {
+    const groupCount = ref(0)
+    const rows = ref([])
+    const modes = { isComparisonMode: () => true, isCustomMode: () => false }
+    const groups = { countSlots: () => groupCount.value, getSlotInstance: (id) => rows.value[id] }
+    const utils = useRoutesSolver({}, modes, groups)
+
+    groupCount.value = 2
+    expect(utils.slotRows.value).toEqual([])
+    rows.value = [slot('c1'), slot('c2')]
+    await nextTick()
+
+    expect(utils.slotRows.value.map(({ id }) => id)).toEqual([0, 1])
   })
 })

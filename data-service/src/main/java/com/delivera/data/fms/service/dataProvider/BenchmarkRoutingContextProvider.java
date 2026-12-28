@@ -86,7 +86,8 @@ public class BenchmarkRoutingContextProvider implements RoutingContextProvider {
                     depot.id(), 
                     depot.lat(), 
                     depot.lng(), 
-                    index
+                    index,
+                    depot.maxDuration()
                 );
                 depotDTOs.add(newDepot);
                 index += 1; 
@@ -102,7 +103,8 @@ public class BenchmarkRoutingContextProvider implements RoutingContextProvider {
                     customer.demand(),
                     customer.lat(), 
                     customer.lng(), 
-                    index
+                    index,
+                    customer.serviceDuration()
                 );
                 customerDTOs.add(newCustomer);
                 index += 1; 

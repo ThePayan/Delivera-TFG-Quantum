@@ -239,21 +239,42 @@ class TestPyvrpReassignment(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_solver(request)
 
-    def test_temporal_constraints_are_rejected_instead_of_ignored(self):
-        request = make_request(demands=(1,))
-        request.depots[0].max_duration = 10
-        with self.assertRaisesRegex(ValueError, "todavía no admite"):
-            self.run_solver(request)
-        request.depots[0].max_duration = 0
-        request.customers[0].service_duration = 1
-        with self.assertRaises(ValueError):
-            self.run_solver(request)
+    def test_max_duration_splits_routes_that_would_be_too_long(self):
+        # Una sola ruta mide 210,5: es la más corta, pero no cabe en el límite.
+        request = make_request(demands=(1, 1), coordinates=[(100, 0), (100, 10)])
+        self.assertEqual(len(self.run_solver(request).routes), 1)
+        request.depots[0].max_duration = 205
+        result = self.run_solver(request)
+        self.assertEqual(len(result.routes), 2)
+        self.assertTrue(all(route.total_distance <= 205 for route in result.routes))
 
-    def test_endpoint_returns_422_for_unsupported_constraints(self):
+    def test_route_of_exactly_max_duration_is_allowed(self):
+        request = make_request(demands=(1,), coordinates=[(100, 0)])
+        request.depots[0].max_duration = 200
+        self.assertEqual(self.run_solver(request).total_cost, 200)
+
+    def test_service_time_counts_towards_max_duration_but_not_towards_cost(self):
+        request = make_request(demands=(1, 1), coordinates=[(100, 0), (101, 0)])
+        request.depots[0].max_duration = 215
+        self.assertEqual(len(self.run_solver(request).routes), 1)
+        for customer in request.customers:
+            customer.service_duration = 10
+        result = self.run_solver(request)
+        self.assertEqual(len(result.routes), 2)
+        self.assertEqual(result.total_cost, 402)
+
+    def test_unreachable_customer_within_max_duration_is_reported_as_infeasible(self):
+        request = make_request(demands=(1,), coordinates=[(100, 0)])
+        request.depots[0].max_duration = 199
+        result = self.run_solver(request)
+        self.assertFalse(result.is_feasible)
+        self.assertEqual(result.routes, [])
+
+    def test_endpoint_returns_422_for_an_invalid_instance(self):
         request = make_request(demands=(1,))
-        request.customers[0].service_duration = 1
+        request.customers[0].matrix_index = 0
         with self.assertRaises(HTTPException) as error:
-            asyncio.run(solve(request))
+            solve(request)
         self.assertEqual(error.exception.status_code, 422)
 
 

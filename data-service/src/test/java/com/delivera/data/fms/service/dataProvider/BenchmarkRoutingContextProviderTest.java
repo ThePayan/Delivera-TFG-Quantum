@@ -27,6 +27,8 @@ import com.delivera.data.fms.dto.solver.data.CustomerDto;
 import com.delivera.data.fms.dto.solver.data.DepotDto;
 import com.delivera.data.fms.dto.solver.data.VehicleProjection;
 import com.delivera.data.fms.service.solver.SolverClient;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 public class BenchmarkRoutingContextProviderTest {
@@ -279,6 +281,34 @@ public class BenchmarkRoutingContextProviderTest {
         // VERIFY
 
         verify(client).getInstanceById("P01");
+    }
+
+    @Test
+    void enrich_shouldKeepDurationsBetweenTheInstanceAndTheSolver() throws Exception {
+        // Se parte del JSON del FMS y se mira el JSON que se le devuelve: si un DTO no
+        // declara el campo, Jackson lo descarta sin avisar.
+        ObjectMapper json = new ObjectMapper();
+        String instance = """
+            {"depots": [{"id": "D1", "lat": 1.0, "lng": 1.0, "matrixIndex": 0, "maxDuration": 310.0}],
+             "customers": [{"id": "C1", "demand": 1, "lat": 2.0, "lng": 2.0, "matrixIndex": 1, "serviceDuration": 25.0}],
+             "vehicles": []}""";
+        when(client.getInstanceById("P01"))
+            .thenReturn(json.readerFor(InstanceDetail.class)
+                .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .readValue(instance));
+
+        for (RoutingStage stage : List.of(RoutingStage.ALL, RoutingStage.SUBSET)) {
+            RoutingContext result = provider.enrich(RoutingContext.builder()
+                .source(RoutingSource.BENCHMARK)
+                .stage(stage)
+                .instanceId("P01")
+                .benchmarkDepotIds(Set.of("D1"))
+                .benchmarkCustomerIds(Set.of("C1"))
+                .build());
+
+            assertThat(json.valueToTree(result.getDepots()).at("/0/maxDuration").asDouble()).isEqualTo(310.0);
+            assertThat(json.valueToTree(result.getCustomers()).at("/0/serviceDuration").asDouble()).isEqualTo(25.0);
+        }
     }
 
     @Test

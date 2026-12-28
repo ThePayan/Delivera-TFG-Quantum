@@ -40,7 +40,7 @@ class TestApiEndpoints(unittest.TestCase):
         )
 
     def test_analyze_returns_viability_without_invoking_a_solver(self):
-        result = asyncio.run(analyze_quantum_route(self.request))
+        result = analyze_quantum_route(self.request)
 
         self.assertEqual(result["instance_name"], "api-test")
         self.assertIn("is_viable", result["analysis"])
@@ -70,12 +70,10 @@ class TestApiEndpoints(unittest.TestCase):
         # patch sustituye temporalmente la función real por un Mock. Dentro
         # del bloque no se ejecuta PyVRP y "solver" permite comprobar la llamada.
         with patch("api.main.solve_with_classical", return_value=pyvrp_response) as solver:
-            result = asyncio.run(
-                solve_quantum_route(
-                    self.request,
-                    x_target_quantum_backend="classical",
-                    x_classical_time_limit=12,
-                )
+            result = solve_quantum_route(
+                self.request,
+                x_target_quantum_backend="classical",
+                x_classical_time_limit=12,
             )
 
         solver.assert_called_once_with(self.request, max_runtime_sec=12)
@@ -92,11 +90,9 @@ class TestApiEndpoints(unittest.TestCase):
         # assertRaises captura la excepción esperada. "context" conserva la
         # excepción capturada para poder comprobar después su código HTTP.
         with self.assertRaises(HTTPException) as context:
-            asyncio.run(
-                solve_quantum_route(
-                    self.request,
-                    x_target_quantum_backend="unknown",
-                )
+            solve_quantum_route(
+                self.request,
+                x_target_quantum_backend="unknown",
             )
 
         self.assertEqual(context.exception.status_code, 422)
@@ -138,15 +134,13 @@ class TestApiEndpoints(unittest.TestCase):
                 "qubits": None,
             },
         ):
-            result = asyncio.run(
-                solve_quantum_route(
-                    self.request,
-                    x_target_quantum_backend="qiskit",
-                    x_quantum_timeout_seconds=10,
-                    x_classical_time_limit=12,
-                    x_max_qubits=20,
-                    x_include_mtz=True,
-                )
+            result = solve_quantum_route(
+                self.request,
+                x_target_quantum_backend="qiskit",
+                x_quantum_timeout_seconds=10,
+                x_classical_time_limit=12,
+                x_max_qubits=20,
+                x_include_mtz=True,
             )
 
         quantum_solver.assert_called_once_with(

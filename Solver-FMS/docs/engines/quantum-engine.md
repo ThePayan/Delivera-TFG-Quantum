@@ -61,9 +61,9 @@ validates those parameters like any other solver's. Each block declares the engi
   report. It is a warning and never an error: the engine still solves the problem with the
   classical fallback (PyVRP). The filter is the same for both solvers and does not count qubits.
 - **Solving.** `POST /api/v1/fms/routing/solve` sends the problem to the solver's `/api/v2/*`
-  endpoint. The response keeps the engine's `solverUsed` (for example
-  `"IBM Quantum / BSC Simulator"` or `"D-Wave Leap Hybrid Solver"`), which is not a `TypeSolver`
-  constant, so data-service cannot read it yet.
+  endpoint. `solverUsed` is `"QISKIT"` or `"DWAVE"` when the quantum route solves the problem and
+  `"HGS"` when the classical fallback does. Unlike `/api/v1/quantum-routing/solve`, these
+  endpoints do not run PyVRP afterwards to compare costs, because the response has no metrics.
 
 The engine also serves a third solver, `HGS` (block `fms.engines.hgs`): PyVRP's hybrid genetic
 search, solved through `/api/v1/HGS-ADC/solve`, which already spoke the Delivera contract. It
@@ -149,16 +149,15 @@ code used for counting must match the service version used for the HTTP `/analyz
 
 ## Pending changes in the engine
 
-The engine already transpiles QAOA circuits to basic gates, reads results by variable name and
-rejects infeasible or incomplete routes. Simulation uses `StatevectorSampler` below 18 qubits
+The solving and analysis endpoints run in worker threads, so a long run does not block `/health`
+or other requests. The engine already transpiles QAOA circuits to basic gates, reads results by
+variable name and rejects infeasible or incomplete routes. Simulation uses `StatevectorSampler` below 18 qubits
 and Aer from 18, selecting GPU when Aer offers it, otherwise CPU. The gateway no longer needs
 `/api/v1/engine/solve` or `/actuator/health` from this engine: it uses the paths each solver
 declares. Remaining integration work:
 
-- A `solverUsed` that data-service can read on the `/api/v2/*` responses (a `TypeSolver` name).
 - `QUANTUM_MAX_QUBITS` as the default and upper bound of the `X-Max-Qubits` header, instead of a
   fixed 24.
-- Synchronous solving endpoints, so a long run does not block the health endpoints.
 
 ## Running it
 

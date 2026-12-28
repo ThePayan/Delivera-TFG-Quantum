@@ -45,6 +45,14 @@ export function useRoutesSolver(
 
     const slotRows = computed(() => setSlotRows())
 
+    // Los resultados solo valen para las ranuras con las que se calcularon. dataVersion
+    // descarta además las respuestas que llegan cuando los datos ya son otros.
+    let dataVersion = 0
+
+    function otherSolverResults(slotId, solverType) {
+        return (routesByCluster.value[slotId] || []).filter(({ solver }) => solver !== solverType)
+    }
+
     const userSolvers = ref([])
 
     const errorLoadingUserSolvers = ref('')
@@ -234,6 +242,7 @@ export function useRoutesSolver(
             customers,
             depots
         } = data.value
+        const startedVersion = dataVersion
 
         for (const slotRow of slotRows.value) {
             const solversSelected = []
@@ -248,6 +257,7 @@ export function useRoutesSolver(
                     const body = {...payload, parameters:getSolverParamsValues(name) }
                     console.log(body)
                     let promise = promiseExecuteSolver(slotRow.id, body, name, urlBase).then(() => {
+                        if (startedVersion !== dataVersion) return
                         const slotResult = routesByCluster.value[slotRow.id]
                         if (slotResult) {
                             console.log(slotResult,name)
@@ -350,6 +360,12 @@ export function useRoutesSolver(
         urlBase = "/fms/routing/solve/cluster" 
     ) {
         if (translateSolver[solverType] && !isSolved(solverType)) {
+            const startedVersion = dataVersion
+            // Si esta ejecución falla, no debe quedar a la vista el resultado anterior.
+            routesByCluster.value = {
+                ...routesByCluster.value,
+                [slotId]: otherSolverResults(slotId, solverType)
+            }
             return post(
                 dataApi,
                 `${urlBase}?solverType=${translateSolver[solverType]}`,
@@ -358,14 +374,11 @@ export function useRoutesSolver(
                 routesErrors,
                 null,
                 (data) => {
-
-                    const  newRoutes =  { ...routesByCluster.value}
-                    if (!newRoutes[slotId]) {
-                        newRoutes[slotId] = []
+                    if (startedVersion !== dataVersion) return routesByCluster.value
+                    return {
+                        ...routesByCluster.value,
+                        [slotId]: [...otherSolverResults(slotId, solverType), {solver: solverType, solution: data}]
                     }
-                    newRoutes[slotId].push({solver: solverType, solution: data})
-                    
-                    return newRoutes
                 },
                 // post() guarda en routesErrors lo que devuelve esta función.
                 (error) => [
@@ -444,6 +457,8 @@ export function useRoutesSolver(
         const totalSlots = countSlots()
         for(let i = 0; i<totalSlots ; i++) {
             const instance = getSlotInstance(i)
+            // Al reagrupar, los grupos cambian un momento antes que sus ranuras.
+            if (!instance) continue
             const totalCustomers = instance.customers?.size
             const totalDepots = instance.depots?.size
             if( totalCustomers == 0 && totalDepots == 0) {
@@ -508,6 +523,12 @@ export function useRoutesSolver(
         return disable || slot.totalDepots == 0
 
     }
+
+    // Va al final porque watch calcula slotRows al momento y necesita todo lo de arriba.
+    watch(slotRows, () => {
+        dataVersion++
+        routesByCluster.value = {}
+    })
 
     return {
         selectedSolversId: selections,

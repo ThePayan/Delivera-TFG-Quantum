@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from typing import Optional, Dict, Any
 
-from domain.models import RoutingRequest, RoutingResponse
+from domain.models import RoutingRequest
 from api.adapter.models import PyvrpParameters, RoutingRequestStd, RoutingResponseStd
 from api.adapter.models import QuantumParameters
 from api.adapter.specification import OpenSpecificationFactory, OpenMetada
@@ -59,7 +59,7 @@ async def health() -> Dict[str, Any]:
 
 
 @app.post("/api/v1/quantum-routing/analyze", response_model=Dict[str, Any])
-async def analyze_quantum_route(request: RoutingRequest) -> Dict[str, Any]:
+def analyze_quantum_route(request: RoutingRequest) -> Dict[str, Any]:
     """Analiza la viabilidad inicial sin ejecutar un solver de rutas."""
     viability = evaluate_initial_quantum_viability(request)
     return {
@@ -70,7 +70,7 @@ async def analyze_quantum_route(request: RoutingRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/v2/quantum-routing/analyze", response_model=Dict[str, Any])
-async def analyze_quantum_route_v2(_request: RoutingRequestStd) -> Dict[str, Any]:
+def analyze_quantum_route_v2(_request: RoutingRequestStd) -> Dict[str, Any]:
     """Analiza la viabilidad inicial sin ejecutar un solver de rutas."""
     request = Adapter.adapt_request(_request)
     viability = evaluate_initial_quantum_viability(request)
@@ -97,8 +97,11 @@ async def test_manifest() -> Dict[str, Any]:
 
     return hgs_adc_manifest()
 
+# Los endpoints que calculan son "def" y no "async def": FastAPI los ejecuta en un hilo
+# aparte. Con "async def", mientras se resuelve un problema el engine no contesta a nada
+# más, ni siquiera a /health.
 @app.post("/api/v1/HGS-ADC/solve", response_model=RoutingResponseStd)
-async def solve(_request: RoutingRequestStd):
+def solve(_request: RoutingRequestStd):
     """Lee las opciones de Delivera desde parameters, sin cabeceras de configuración."""
     try:
         options = PyvrpParameters.model_validate(_request.parameters)
@@ -123,7 +126,7 @@ async def solve(_request: RoutingRequestStd):
 
 
 @app.post("/api/v1/quantum-routing/solve", response_model=Dict[str, Any])
-async def solve_quantum_route(
+def solve_quantum_route(
     #_request: RoutingRequestStd, 
     request: RoutingRequest,
     x_target_quantum_backend: Optional[str] = Header(default="qiskit"),
@@ -139,11 +142,46 @@ async def solve_quantum_route(
     Qiskit y D-Wave aplican el flujo de preparación cuántica. PyVRP resuelve
     directamente la instancia global cuando se solicita ``classical``.
     """
-
     backend = _get_backend(x_target_quantum_backend)
+    raw_response, preparation_metrics, classical_cost = _run_backend(
+        request,
+        backend,
+        quantum_timeout_seconds=x_quantum_timeout_seconds,
+        classical_time_limit=x_classical_time_limit,
+        max_qubits=x_max_qubits,
+        include_mtz=x_include_mtz,
+    )
+
+    # Todas las rutas, incluidas las clásicas y los fallbacks, se exponen con
+    # el mismo esquema de métricas para simplificar su consumo por el orquestador.
+    metrics = evaluate_quantum_metrics(
+        request,
+        raw_response,
+        classical_cost=classical_cost,
+        internal_cost=preparation_metrics.get("internal_cost", 0.0),
+        classical_time_limit=x_classical_time_limit,
+    )
+    metrics["preparation"] = preparation_metrics
+    metrics["backend_requested"] = backend
+
+    return {
+        "routing_response": raw_response.model_dump(),
+        "metrics": metrics
+    }
+
+
+def _run_backend(
+    request: RoutingRequest,
+    backend: str,
+    quantum_timeout_seconds: Optional[float],
+    classical_time_limit: float,
+    max_qubits: int,
+    include_mtz: bool,
+):
+    """Resuelve y devuelve la solución, los datos de preparación y el coste clásico si ya se conoce."""
     # Se valida antes de ejecutar Qiskit, aunque finalmente no haga falta fallback.
     try:
-        fallback_parameters(request, x_classical_time_limit)
+        fallback_parameters(request, classical_time_limit)
     except ValidationError as exc:
         errors = [
             {**error, "loc": ("body", "parameters", "fallback", *error["loc"])}
@@ -158,7 +196,7 @@ async def solve_quantum_route(
         # comprime el grafo ni se aplica el filtro pensado para la vía cuántica.
         raw_response = solve_with_classical(
             request,
-            max_runtime_sec=x_classical_time_limit,
+            max_runtime_sec=classical_time_limit,
         )
         preparation_metrics = {
             "execution_mode": "classical_direct",
@@ -185,10 +223,10 @@ async def solve_quantum_route(
                 raw_response, preparation_metrics = solve_best_quantum_candidate(
                     request,
                     backend=backend,
-                    max_qubits=x_max_qubits,
+                    max_qubits=max_qubits,
                     max_k_offset=3,
-                    include_mtz=x_include_mtz,
-                    quantum_timeout_sec=x_quantum_timeout_seconds,
+                    include_mtz=include_mtz,
+                    quantum_timeout_sec=quantum_timeout_seconds,
                 )
             except QuantumPreparationError as error:
                 preparation_error = str(error)
@@ -204,7 +242,7 @@ async def solve_quantum_route(
                 raw_response = solve_with_classical_fallback(
                     request,
                     preparation_error,
-                    max_runtime_sec=x_classical_time_limit,
+                    max_runtime_sec=classical_time_limit,
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -212,25 +250,10 @@ async def solve_quantum_route(
             # su coste evita ejecutar PyVRP una segunda vez al crear métricas.
             classical_cost = raw_response.total_distance
 
-    # Todas las rutas, incluidas las clásicas y los fallbacks, se exponen con
-    # el mismo esquema de métricas para simplificar su consumo por el orquestador.
-    metrics = evaluate_quantum_metrics(
-        request,
-        raw_response,
-        classical_cost=classical_cost,
-        internal_cost=preparation_metrics.get("internal_cost", 0.0),
-        classical_time_limit=x_classical_time_limit,
-    )
-    metrics["preparation"] = preparation_metrics
-    metrics["backend_requested"] = backend
-
-    return {
-        "routing_response": raw_response.model_dump(),
-        "metrics": metrics
-    }
+    return raw_response, preparation_metrics, classical_cost
 
 
-async def base_solve_quantum_route( 
+def base_solve_quantum_route( 
     request: RoutingRequestStd,
     engine: str
     
@@ -254,32 +277,34 @@ async def base_solve_quantum_route(
     adapted_request.parameters.pop("includeMtz",None)
     adapted_request.parameters.pop("quantumTimeoutSeconds",None)
     
-    solution = await solve_quantum_route(
+    # Sin las métricas de /api/v1: comparan con PyVRP, que gastaría aquí todo su tiempo
+    # para un dato que el contrato de Delivera no devuelve.
+    response, _, _ = _run_backend(
         adapted_request,
-        x_target_quantum_backend = engine,
-        x_quantum_timeout_seconds = options.quantum_timeout_seconds,
-        x_classical_time_limit = options.classical_time_limit,
-        x_max_qubits= options.max_qubits,
-        x_include_mtz= options.include_mtz
-        
+        engine,
+        quantum_timeout_seconds=options.quantum_timeout_seconds,
+        classical_time_limit=options.classical_time_limit,
+        max_qubits=options.max_qubits,
+        include_mtz=options.include_mtz,
     )
+    # Delivera solo reconoce sus propios nombres de solver. El fallback ya trae el suyo.
+    if response.fallback_reason is None:
+        response.solver_used = engine.upper()
 
-    return Adapter.adapt_response(
-        RoutingResponse(**solution["routing_response"])
-    )
+    return Adapter.adapt_response(response)
 
 
 @app.post("/api/v2/DWAVE/solve", response_model=RoutingResponseStd)
-async def solve_dwave_quantum_route( 
+def solve_dwave_quantum_route( 
     request: RoutingRequestStd,
     
 ):
-   return await base_solve_quantum_route(request,"dwave")
+   return base_solve_quantum_route(request,"dwave")
 
 
 @app.post("/api/v2/QISKIT/solve", response_model=RoutingResponseStd)
-async def solve_dwave_quantum_route( 
+def solve_dwave_quantum_route( 
     request: RoutingRequestStd,
     
 ):
-   return await base_solve_quantum_route(request,"qiskit")
+   return base_solve_quantum_route(request,"qiskit")

@@ -17,8 +17,17 @@ public record CustomerDto (
         Double lng,
 
         @Schema(description = "Indice del cliente en la matriz de distancias", example = "0")
-        Integer matrixIndex
+        Integer matrixIndex,
+
+        @Schema(description = "Tiempo de servicio en el cliente, en las mismas unidades que la "
+                + "duracion maxima de la ruta. Ausente es 0", example = "10")
+        Double serviceDuration
 ) implements Coordinates{
+
+        /** Cliente sin tiempo de servicio, como los de las empresas. */
+        public CustomerDto(String id, Integer demand, Double lat, Double lng, Integer matrixIndex) {
+                this(id, demand, lat, lng, matrixIndex, null);
+        }
 
         @Override
         public Double getLat() {
