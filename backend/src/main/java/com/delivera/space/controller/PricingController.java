@@ -32,7 +32,7 @@ public class PricingController {
     @GetMapping
     public ResponseEntity<Object> pricing() {
         return ResponseEntity.ok(
-            spaceContracts.getCurrentPricing()
+            spaceContracts.getPricingYaml().getYaml()
         );
     }
 

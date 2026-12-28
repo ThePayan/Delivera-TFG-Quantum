@@ -15,7 +15,9 @@ export function useServices(service) {
   const { t, te } = useI18n()
   const baseUrl = resolveBaseUrl(service)
 
- 
+  function getBaseUrl() {
+    return resolveBaseUrl(service)
+  }
 
   function resolveBaseUrl(service) {
     return SERVICE_MAP[service] || import.meta.env.VITE_API_URL
@@ -91,7 +93,7 @@ export function useServices(service) {
     return request(endpoint, { method: 'DELETE' })
   }
 
-  return { get, post, put, patch, del, translateError }
+  return { get, post, put, patch, del, translateError, getBaseUrl }
 }
 
 export async function fetchPublicOrder(reference) {
