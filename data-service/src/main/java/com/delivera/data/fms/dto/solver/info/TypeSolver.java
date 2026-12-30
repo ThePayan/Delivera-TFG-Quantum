@@ -21,5 +21,7 @@ public enum TypeSolver {
     DWAVE,
     // El engine de PyVRP responde hoy con solverUsed "HGS"; versiones anteriores, con "HGS-ADC".
     @JsonAlias("HGS-ADC")
-    HGS
+    HGS,
+    AMPLIFY,
+    SQBM
 }
