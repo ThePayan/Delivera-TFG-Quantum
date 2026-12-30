@@ -21,6 +21,8 @@ replay_pid*.log
 .settings/
 .classpath
 .project
+# Configuración local de Claude Code
+.claude/
 
 # =====================
 # BACKEND (Java/Maven)

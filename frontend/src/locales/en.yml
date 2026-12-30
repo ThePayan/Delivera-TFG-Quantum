@@ -449,6 +449,7 @@ common:
   active: "Active"
   deactive: "Deactive"
   defaultValue: "Default value"
+  automatic: "Automatic"
   valueType: "Value type"
   integerType: "Integer"
   numberType: "Number"
@@ -710,7 +711,6 @@ routes:
     QISKIT: Quantum (Qiskit)
     DWAVE: Quantum (D-Wave)
     HGS: HGS (PyVRP)
-    quantumViability: Quantum viability
 
   tables:
     group: Group
@@ -752,20 +752,20 @@ routes:
     DWAVE:
       name: Quantum (D-Wave)
       description: "Hybrid quantum-classical solver on D-Wave's cloud. It sends each region to the Leap hybrid solver, which handles much larger problems than the local simulator. It needs a D-Wave account; without access, a classical solver is used. Experimental."
-  quantumViability:
-    analyze: Show quantum viability
-    viable: Suitable for the quantum path
-    notViable: Not suitable for the quantum path
-    noDepot: No unit within the maximum radius, so it cannot be analysed.
-    noDepotSummary: "{noDepot} groups have no unit within the maximum radius and are not analysed (grey on the map)."
-    summary: "{viable} of {analyzed} groups pass the quantum filter. It is only the initial filter: it does not check whether they fit in the available qubits."
-    panelTitle: Quantum viability
-    empty: Press "Show quantum viability" after grouping to analyse the groups.
-    hint: "A group is suitable if it passes all three thresholds. The failing one is shown in red. Click a row to see it on the map."
-    verdict: Verdict
+    RANDOM:
+      name: Random
+  validation:
+    check: Check
+    panelTitle: Check
+    empty: Mark the solvers for each slot and press "Check" to find out, before running, whether they can solve it with the configured parameters.
+    summary: "{checked} checks: {ok} fit, {warning} with warnings, {error} with errors, {noDepot} without a unit and {failed} without an answer."
+    hint: Each solver is checked with its parameters. If you change the parameters or the groups, check again. Click a row to see it on the map.
+    quantumHint: "For quantum solvers, G, Tc and S are the viability filter indicators (the failing one in red). If it does not pass, it will be solved with the classical method (PyVRP). It does not check whether it fits in the available qubits."
     status:
-      viable: Suitable
-      notViable: Not suitable
+      ok: Fits
+      warning: Warnings
+      error: Cannot
+      failed: No answer
       noDepot: No unit
   slot:
     title: What is an execution slot?

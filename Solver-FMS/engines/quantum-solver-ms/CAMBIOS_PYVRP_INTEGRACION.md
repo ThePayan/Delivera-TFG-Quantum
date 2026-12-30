@@ -28,7 +28,7 @@ Se pueden omitir opciones. Se validan tipos, nombres y rangos antes de resolver.
 - **Híbridas.** Los mínimos y máximos se calculan juntos sobre los candidatos disponibles. Se documenta que `future_hybrid` equivale a `hybrid`, porque añadir la misma ruta se cancela en la normalización. Se conservan ambos nombres. No se añade penalización por capacidad sobrante.
 - **Distancias.** `distanceMatrix` sigue fuera de `parameters`. Se escala por 1000 para la búsqueda y la salida se calcula sobre la matriz original. Se conserva la asimetría. Si falta, se usa euclídea cartesiana. Una matriz incorrecta se rechaza, sin sustituirla silenciosamente.
 - **Respuesta.** Las rutas incorporan `tripIndex`. `solverDetails` informa del modo de flota, máximo de viajes, vehículos usados y viajes adicionales. Es provisional y se puede reorganizar al cerrar el contrato común. El peso de distancia es 1 y los componentes futuros de tiempo y salida quedan a 0.
-- **Validación.** Se comprueban visita única, capacidad, depósito y viajes. Sin solución completa se devuelve `isFeasible: false`, `totalCost: null`, rutas vacías y motivo. No se certifica imposibilidad. No hay planificación horaria ni recargas. Se rechazan `maxDuration` y `serviceDuration` distintos de cero.
+- **Validación.** Se comprueban visita única, capacidad, depósito y viajes. Sin solución completa se devuelve `isFeasible: false`, `totalCost: null`, rutas vacías y motivo. No se certifica imposibilidad. No hay planificación horaria ni recargas. `maxDuration` y `serviceDuration` se respetan en cada ruta por separado.
 
 ## Para continuar la integración
 

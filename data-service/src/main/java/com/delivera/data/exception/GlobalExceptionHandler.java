@@ -6,6 +6,8 @@ import com.delivera.client.exception.NetworkException;
 import com.delivera.client.space.exception.SpaceValidationException;
 import com.delivera.data.common.dto.ErrorResponse;
 import com.delivera.data.common.dto.ValidationErrorResponse;
+import com.delivera.data.fms.dto.solver.validation.SolverValidationReport;
+import com.delivera.data.fms.service.solver.SolverRejectedException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import lombok.extern.slf4j.Slf4j;
 
@@ -221,6 +223,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<?> handleApiException(ApiException ex) {
         return ResponseEntity.status(503).body(new ErrorResponse("SERVICE_UNAVAILABLE"));
+    }
+
+    /** El solver no puede resolver el problema: se devuelve el informe del gateway con los motivos. */
+    @ExceptionHandler(SolverRejectedException.class)
+    public ResponseEntity<SolverValidationReport> handleSolverRejected(SolverRejectedException ex) {
+        return ResponseEntity.status(UNPROCESSABLE_ENTITY).body(ex.report());
     }
 
     @ExceptionHandler(ClientException.class)

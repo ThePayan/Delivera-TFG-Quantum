@@ -6,6 +6,7 @@ import com.delivera.fms.routing.dto.SolverInfo;
 import com.delivera.fms.routing.dto.SolverParameter;
 import com.delivera.fms.routing.dto.SolverStatus;
 import com.delivera.fms.routing.dto.TypeSolver;
+import com.delivera.fms.routing.dto.ValidationIssue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -104,8 +106,10 @@ public class SolverRegistry {
                         defaultValue(type, parameter),
                         parameter.getMin(),
                         parameter.getMax(),
-                        parameter.isRequired()))
-                .toList();
+                        parameter.isRequired(),
+                        parameter.getValues()
+                    )
+                ).toList();
     }
 
     private Object defaultValue(TypeSolver type, EngineProperties.Parameter parameter) {
@@ -183,13 +187,30 @@ public class SolverRegistry {
      * comentario: el motor recibe siempre la configuracion completa, y el mapa
      * devuelto describe exactamente la ejecucion que se lanza.
      *
-     * @throws IllegalArgumentException si falta un parametro obligatorio o si uno
-     *                                  recibido no es convertible o queda fuera de rango
+     * @throws IllegalArgumentException con el primer error de {@link #checkParameters}
      * @throws SolverNotFoundException  si el tipo no esta registrado
      */
     public Map<String, Object> resolveParameters(TypeSolver type, Map<String, Object> requested) {
+        ParameterCheck check = checkParameters(type, requested);
+        if (!check.errors().isEmpty()) {
+            throw new IllegalArgumentException(check.errors().get(0).message());
+        }
+        return check.effective();
+    }
+
+    /**
+     * Comprueba los parametros recibidos contra los metadatos del solver y devuelve
+     * todos los problemas a la vez, sin lanzar por ellos. Un parametro no declarado
+     * es un aviso; uno obligatorio ausente, no convertible o fuera de rango es un
+     * error y no entra en el mapa efectivo.
+     *
+     * @throws SolverNotFoundException si el tipo no esta registrado
+     */
+    public ParameterCheck checkParameters(TypeSolver type, Map<String, Object> requested) {
         SolverInfo info = findByType(type, false);
         Map<String, Object> supplied = (requested != null) ? requested : Map.of();
+        List<ValidationIssue> errors = new ArrayList<>();
+        List<ValidationIssue> warnings = new ArrayList<>();
 
         Set<String> declared = info.parameters().stream()
                 .map(SolverParameter::name)
@@ -198,6 +219,8 @@ public class SolverRegistry {
             if (!declared.contains(name)) {
                 log.warn("Solver {} does not declare parameter '{}'; ignored. Declared: {}",
                         type, name, declared);
+                warnings.add(new ValidationIssue(ValidationIssue.PARAMETER_UNKNOWN,
+                        "Solver " + type + " does not declare parameter '" + name + "'; it will be ignored"));
             }
         }
 
@@ -209,45 +232,57 @@ public class SolverRegistry {
                 if (parameter.hasDefault()) {
                     effective.put(parameter.name(), parameter.defaultValue());
                 } else if (parameter.required()) {
-                    throw new IllegalArgumentException("Parameter '" + parameter.name()
-                            + "' is required by solver " + type + " and has no default value");
+                    errors.add(new ValidationIssue(ValidationIssue.PARAMETER_REQUIRED, "Parameter '"
+                            + parameter.name() + "' is required by solver " + type + " and has no default value"));
                 }
                 continue;
             }
 
-            effective.put(parameter.name(), checked(type, parameter, raw));
+            ValidationIssue problem = problemWith(type, parameter, raw);
+            if (problem != null) {
+                errors.add(problem);
+            } else {
+                effective.put(parameter.name(), parameter.type().validate(raw));
+            }
         }
 
-        return effective;
+        return new ParameterCheck(effective, List.copyOf(errors), List.copyOf(warnings));
     }
 
-    /** Comprueba que el valor encaja con el tipo declarado y respeta el rango. */
-    private Object checked(TypeSolver type, SolverParameter parameter, Object raw) {
+    /** Devuelve el problema del valor con el tipo, el rango o la lista declarados, o null si es valido. */
+    private ValidationIssue problemWith(TypeSolver type, SolverParameter parameter, Object raw) {
         Object value;
         try {
             value = parameter.type().validate(raw);
         } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Parameter '" + parameter.name() + "' of solver " + type
-                    + ": " + ex.getMessage(), ex);
+            return new ValidationIssue(ValidationIssue.PARAMETER_INVALID, "Parameter '" + parameter.name()
+                    + "' of solver " + type + ": " + ex.getMessage());
         }
 
         if (value instanceof Number number) {
             double numeric = number.doubleValue();
             if (parameter.min() != null && numeric < parameter.min()) {
-                throw outOfRange(type, parameter, value, "minimum is " + parameter.min());
+                return outOfRange(type, parameter, value, "minimum is " + parameter.min());
             }
             if (parameter.max() != null && numeric > parameter.max()) {
-                throw outOfRange(type, parameter, value, "maximum is " + parameter.max());
+                return outOfRange(type, parameter, value, "maximum is " + parameter.max());
             }
         }
 
-        return value;
+        // Sin esto un valor fuera de la lista pasaba la validacion y lo rechazaba el motor.
+        List<String> accepted = parameter.values();
+        if (accepted != null && !accepted.isEmpty() && !accepted.contains(String.valueOf(value))) {
+            return new ValidationIssue(ValidationIssue.PARAMETER_INVALID, "Parameter '" + parameter.name()
+                    + "' of solver " + type + " is '" + value + "' but accepted values are "
+                    + String.join(", ", accepted));
+        }
+
+        return null;
     }
 
-    private IllegalArgumentException outOfRange(TypeSolver type, SolverParameter parameter,
-                                                Object value, String detail) {
-        return new IllegalArgumentException("Parameter '" + parameter.name() + "' of solver " + type
-                + " is " + value + " but " + detail);
+    private ValidationIssue outOfRange(TypeSolver type, SolverParameter parameter, Object value, String detail) {
+        return new ValidationIssue(ValidationIssue.PARAMETER_OUT_OF_RANGE, "Parameter '" + parameter.name()
+                + "' of solver " + type + " is " + value + " but " + detail);
     }
 
     /** Comprueba la salud de todos los motores en paralelo. */

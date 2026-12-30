@@ -39,16 +39,27 @@ export function useRoutesSolver(
 
     const {build} = useParamBuilder()
 
+    const paramsErrors = ref([])
     const routesErrors = ref([])
     const showCatalog = ref(false)
 
     const slotRows = computed(() => setSlotRows())
 
+    // Los resultados solo valen para las ranuras con las que se calcularon. dataVersion
+    // descarta además las respuestas que llegan cuando los datos ya son otros.
+    let dataVersion = 0
+
+    function otherSolverResults(slotId, solverType) {
+        return (routesByCluster.value[slotId] || []).filter(({ solver }) => solver !== solverType)
+    }
+
     const userSolvers = ref([])
 
     const errorLoadingUserSolvers = ref('')
 
-    const solverParams = computed(() => {
+    const solverParams = ref([]) 
+
+    watch(userSolvers, () => {
         const transformParam =  parameter => 
             {
                 const tmp = {
@@ -56,10 +67,16 @@ export function useRoutesSolver(
                     type: parameter.type === "DECIMAL" ? "NUMBER" : parameter.type,
                     minimum:  parameter.min,
                     maximum:  parameter.max,
-                    default: parameter.defaultValue ?? parameter.min ?? parameter.max,
+                    // Sin valor por defecto decide el solver: poner el mínimo limitaba QISKIT a 1 s.
+                    default: parameter.defaultValue ?? null,
+                    value: parameter.defaultValue ?? null,
                     enabled: true
                 }
-    
+
+                if (parameter?.values?.length > 0) {
+                    tmp['enum'] = parameter.values
+                }
+             
                 return tmp
             }
 
@@ -71,14 +88,46 @@ export function useRoutesSolver(
                 params.push(transformedParam)
             }
             const normalizedParams = build(params)
+            const tmpParamsErrors = [
+                ...paramsErrors.value
+            ]
+            normalizedParams.errors.forEach(error => {
+                    tmpParamsErrors.push({
+                        source: "paramsNormalization",
+                        error: error
+                    })
+                }
+            )
+            paramsErrors.value = tmpParamsErrors
             paramsBySolver[solverInfo?.solver] = normalizedParams.params
         }
      
        
 
-        return Object.entries(paramsBySolver)
+        solverParams.value =  Object.entries(paramsBySolver)
 
     })
+
+
+    function updateSolverValues(solver, values) {
+        const tmp = [...solverParams.value]
+    
+        const entry = tmp.find(([name]) => name === solver)
+    
+        if (!entry) {
+            return
+        }
+    
+        const [, params] = entry
+    
+        params.forEach(param => {
+            if (values[param.name] !== undefined) {
+                param.value = values[param.name]
+            }
+        })
+    }
+
+    
 
     onMounted(() => {
         executeLoad(
@@ -86,9 +135,7 @@ export function useRoutesSolver(
             "/fms/routing/available/solvers", 
             userSolvers, 
             errorLoadingUserSolvers
-        ).then(() => {
-            console.log(solverParams.value)
-        })
+        )
 
     })
 
@@ -174,7 +221,79 @@ export function useRoutesSolver(
         return routesBySolver.value[solverType]
     }
 
+    function getSolverParamsValues(solver) {
+        const normalizedParams = solverParams.value.find(([_name,]) => _name === solver)?.[1] || []
+
+        return [...normalizedParams].reduce((acc, param) => {
+            // Un parámetro vacío no se envía: lo rellena el FMS o lo decide el solver.
+            if (param.value !== null && param.value !== undefined) {
+                acc[param.name] = param.value
+            }
+            return acc
+        },{})
+    }
+
+
     async function executeSlots({data,layersBySolver , drawFunction = () => {}, urlBase = undefined}) {
+        const promises = []
+        const drawPromises = []
+        getSolverNames().forEach(name => initSolverLayer(name, layersBySolver) )
+        const {
+            customers,
+            depots
+        } = data.value
+        const startedVersion = dataVersion
+
+        for (const slotRow of slotRows.value) {
+            const solversSelected = []
+            const instance = slotRow.instance
+            const payload = {
+                customers: Array.from(instance.customers),
+                depots: Array.from(instance.depots)
+            };
+            
+            getSolverNames().forEach(name => {
+                if (slotRow[name]) {
+                    const body = {...payload, parameters:getSolverParamsValues(name) }
+                    console.log(body)
+                    let promise = promiseExecuteSolver(slotRow.id, body, name, urlBase).then(() => {
+                        if (startedVersion !== dataVersion) return
+                        const slotResult = routesByCluster.value[slotRow.id]
+                        if (slotResult) {
+                            console.log(slotResult,name)
+                            const solution = [...slotResult].find((entry) => {
+                                console.log(entry?.solver, name, entry?.solver  === name)
+                                return entry?.solver  === name
+                            })?.solution
+                            console.log(solution)
+                            if (solution){
+                                drawPromises.push(
+                                    drawFunction({
+                                        routes: solution.routes,
+                                        customers: customers,
+                                        depots: depots, 
+                                        solverType: name, 
+                                        slotId: slotRow.id
+                                    })
+                                )
+                            }
+                        }
+                    })
+                    promises.push(promise)
+                }
+            })
+        }
+
+        //await Promise.all(promises)
+        //await Promise.all(drawPromises)
+        // ALL PROMISES EXECUTED
+    }
+
+
+
+
+
+    async function executeSlotsV1({data,layersBySolver , drawFunction = () => {}, urlBase = undefined}) {
         const promises = []
         getSolverNames().forEach(name => initSolverLayer(name, layersBySolver) )
         
@@ -188,6 +307,8 @@ export function useRoutesSolver(
             
             getSolverNames().forEach(name => {
                 if (slotRow[name]) {
+                    payload['parameters'] = getSolverParamsValues(name)
+
                     promises.push(promiseExecuteSolver(slotRow.id, payload, name, urlBase))
                 }
             })
@@ -221,6 +342,16 @@ export function useRoutesSolver(
     
 
     
+    
+
+    // Un 422 trae el informe de validación del FMS (DI-20): sus "errors" dicen por qué
+    // el solver no puede resolver el problema. Otros errores traen "message" o "code".
+    function solverErrorDetail(error) {
+        if (Array.isArray(error?.errors) && error.errors.length > 0) {
+            return error.errors.map(issue => issue.message).join("; ")
+        }
+        return error?.message || error?.code || t('error.connection')
+    }
 
     async function  promiseExecuteSolver(
         slotId, 
@@ -229,6 +360,12 @@ export function useRoutesSolver(
         urlBase = "/fms/routing/solve/cluster" 
     ) {
         if (translateSolver[solverType] && !isSolved(solverType)) {
+            const startedVersion = dataVersion
+            // Si esta ejecución falla, no debe quedar a la vista el resultado anterior.
+            routesByCluster.value = {
+                ...routesByCluster.value,
+                [slotId]: otherSolverResults(slotId, solverType)
+            }
             return post(
                 dataApi,
                 `${urlBase}?solverType=${translateSolver[solverType]}`,
@@ -237,24 +374,20 @@ export function useRoutesSolver(
                 routesErrors,
                 null,
                 (data) => {
-
-                    const  newRoutes =  { ...routesByCluster.value}
-                    if (!newRoutes[slotId]) {
-                        newRoutes[slotId] = []
+                    if (startedVersion !== dataVersion) return routesByCluster.value
+                    return {
+                        ...routesByCluster.value,
+                        [slotId]: [...otherSolverResults(slotId, solverType), {solver: solverType, solution: data}]
                     }
-                    newRoutes[slotId].push({solver: solverType, solution: data})
-                    
-                    return newRoutes
                 },
-                (error) => {
-                    routesErrors.value = [
-                        ... routesErrors.value,
-                        {
-                            source: "executingSolvers",
-                            error: `SOLVER ${solverType} ERROR: ${error} `
-                        }
-                    ]
-                }
+                // post() guarda en routesErrors lo que devuelve esta función.
+                (error) => [
+                    ...(routesErrors.value || []),
+                    {
+                        source: "executingSolvers",
+                        error: `SOLVER ${solverType} ERROR: ${solverErrorDetail(error)}`
+                    }
+                ]
             )
         }else {
             // TODO: HANDLE ERRORS
@@ -324,6 +457,8 @@ export function useRoutesSolver(
         const totalSlots = countSlots()
         for(let i = 0; i<totalSlots ; i++) {
             const instance = getSlotInstance(i)
+            // Al reagrupar, los grupos cambian un momento antes que sus ranuras.
+            if (!instance) continue
             const totalCustomers = instance.customers?.size
             const totalDepots = instance.depots?.size
             if( totalCustomers == 0 && totalDepots == 0) {
@@ -389,6 +524,12 @@ export function useRoutesSolver(
 
     }
 
+    // Va al final porque watch calcula slotRows al momento y necesita todo lo de arriba.
+    watch(slotRows, () => {
+        dataVersion++
+        routesByCluster.value = {}
+    })
+
     return {
         selectedSolversId: selections,
         solvers,
@@ -396,6 +537,7 @@ export function useRoutesSolver(
         showCatalog,
         routesBySolver,
         routesErrors,
+        paramsErrors,
         slotRows,
         routesByCluster,
         solverParams,
@@ -407,6 +549,8 @@ export function useRoutesSolver(
         getSolverNames,
         disableSelection,
         executeSlots,
-        getSolverDistance
+        getSolverDistance,
+        updateSolverValues,
+        getSolverParamsValues
     }
 }

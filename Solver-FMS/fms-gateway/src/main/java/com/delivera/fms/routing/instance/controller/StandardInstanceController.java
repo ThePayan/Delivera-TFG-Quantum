@@ -3,6 +3,7 @@ package com.delivera.fms.routing.instance.controller;
 import com.delivera.fms.routing.config.OpenApiExamples;
 import com.delivera.fms.routing.dto.RoutingResponse;
 import com.delivera.fms.routing.dto.TypeSolver;
+import com.delivera.fms.routing.dto.ValidationReport;
 import com.delivera.fms.routing.instance.client.StandardInstanceClient;
 import com.delivera.fms.routing.instance.dto.InstanceCatalog;
 import com.delivera.fms.routing.instance.dto.InstanceDetail;
@@ -129,7 +130,12 @@ public class StandardInstanceController {
                                     value = OpenApiExamples.ROUTING_RESPONSE))),
             @ApiResponse(responseCode = "404",
                     description = "The instance is not in the instance directory",
-                    content = @Content)
+                    content = @Content),
+            @ApiResponse(responseCode = "422",
+                    description = "The solver cannot solve the instance with those parameters. Same checks "
+                            + "and same report as POST /api/v1/fms/routing/solve",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = ValidationReport.class)))
     })
     @PostMapping("/send")
     public ResponseEntity<RoutingResponse> sendInstance(

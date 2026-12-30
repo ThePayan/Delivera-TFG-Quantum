@@ -29,10 +29,11 @@ class PyvrpFallbackAdapter:
         return RoutingRequestStd(
             problem_id=request.instance_name,
             solver_type="HGS-ADC",
-            depots=[DepotStd(id=d.id, lng=d.x, lat=d.y, matrix_index=i)
+            depots=[DepotStd(id=d.id, lng=d.x, lat=d.y, matrix_index=i, max_duration=d.max_duration)
                     for i, d in enumerate(request.depots)],
             customers=[CustomerStd(id=c.id, lng=c.x, lat=c.y, demand=c.demand,
-                                   matrix_index=len(request.depots) + i)
+                                   matrix_index=len(request.depots) + i,
+                                   service_duration=c.service_duration)
                        for i, c in enumerate(request.customers)],
             vehicles=[VehicleStd(id=v.id, capacity=v.capacity, start_depot_id=depot.id)
                       for depot in request.depots for v in fleets[depot.id]],

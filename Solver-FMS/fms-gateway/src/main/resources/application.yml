@@ -438,6 +438,28 @@ fms:
           default-value: 1
           min: 1
           max: 10
+          
+        - name: vehicleStrategy
+          description: Strategy used to assign work among compatible vehicles.
+          type: ENUM
+          default-value: future_hybrid
+          values:
+            - robin_round
+            - distance
+            - load
+            - hybrid
+            - future_hybrid
+
+        - name: vehicleStrategyConfig
+          description: Preset configuration for the hybrid vehicle strategy.
+          type: ENUM
+          default-value: interurban
+          values:
+            - urban
+            - interurban
+            - heavy_goods
+            - balanced
+
     # Experimental: not a container of the compose. It is the annealer experiment of
     # experimentation/annealing, started by hand on the host with its own token
     # (docs/annealer-experiment.md), so the default URL points at the host machine.

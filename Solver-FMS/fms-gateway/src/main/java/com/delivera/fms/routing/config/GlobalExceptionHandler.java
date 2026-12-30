@@ -1,5 +1,6 @@
 package com.delivera.fms.routing.config;
 
+import com.delivera.fms.routing.dto.ValidationReport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -63,6 +64,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleInstanceNotFound(InstanceNotFoundException ex) {
         log.warn("Instance not found: {}", ex.getMessage());
         return buildResponse(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage());
+    }
+
+    /** El solver no puede resolver el problema: se devuelve el informe entero con los motivos. */
+    @ExceptionHandler(SolverValidationException.class)
+    public ResponseEntity<ValidationReport> handleSolverValidation(SolverValidationException ex) {
+        log.warn("Problem rejected before solving: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(ex.report());
     }
 
     @ExceptionHandler(WebClientResponseException.class)

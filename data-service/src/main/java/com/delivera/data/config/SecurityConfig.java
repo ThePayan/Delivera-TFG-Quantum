@@ -87,8 +87,6 @@ public class SecurityConfig {
                 auth.requestMatchers(HttpMethod.PUT, api + "/settings").hasRole(ADMIN);
 
                 // vehicles
-
-                /*TODO: PREGUNTAR*/
                 auth.requestMatchers(api + "/vehicles/**").hasAnyRole(ADMIN, ANALYST, OPERATOR);
 
 
@@ -124,6 +122,9 @@ public class SecurityConfig {
 
                 // SPACE
                 auth.requestMatchers(api + "/space/**").hasAnyRole(ADMIN, ANALYST, OPERATOR);
+
+                // health-check
+                auth.requestMatchers("/actuator/health/**").permitAll();
 
                 auth.anyRequest().denyAll();
             });

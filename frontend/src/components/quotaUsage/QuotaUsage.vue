@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import  { FeatureContext } from "@/composables/useSpaceJwt"
 import UsageCard from "./UsageCard.vue";
 
 const props = defineProps({

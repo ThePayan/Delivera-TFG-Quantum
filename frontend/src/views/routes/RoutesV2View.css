@@ -340,7 +340,15 @@
 
     justify-content: center;
 
+    gap: 0.5rem;
+
     margin-top: 1rem;
+
+}
+
+.check-button {
+
+    flex-shrink: 0;
 
 }
 
@@ -428,21 +436,27 @@
 
 }
 
-.quantum-viability-summary {
+.validation-summary {
+    display: block;
+    margin: 0 0 0.5rem;
     color: var(--text-color-secondary);
 }
 
-.quantum-viability-summary {
-    display: block;
-    margin: 0 0 0.5rem;
-}
-
-.quantum-viability-table :deep(tr) {
+.validation-table :deep(tr) {
     cursor: pointer;
 }
 
-.viability-badge {
-    display: inline-block;
+.validation-table :deep(th),
+.validation-table :deep(td) {
+    padding: 0.4rem 0.45rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.validation-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     padding: 0.15rem 0.6rem;
     border-radius: 999px;
     color: #fff;
@@ -450,16 +464,28 @@
     white-space: nowrap;
 }
 
-.viability-viable {
+.validation-ok {
     background: #16a34a;
 }
 
-.viability-notViable {
+.validation-warning {
+    background: #d97706;
+}
+
+.validation-error {
     background: #dc2626;
 }
 
-.viability-noDepot {
+.validation-failed,
+.validation-noDepot {
     background: #6b7280;
+}
+
+.validation-indicators {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+    color: var(--text-color-secondary);
 }
 
 .indicator-failing {
@@ -467,11 +493,20 @@
     font-weight: 600;
 }
 
-.quantum-viability-table :deep(th),
-.quantum-viability-table :deep(td) {
-    padding: 0.4rem 0.45rem;
+.validation-messages {
+    max-width: 640px;
+    margin: 0.75rem 0 0.5rem;
+    padding-left: 1.1rem;
     font-size: 0.85rem;
-    white-space: nowrap;
+    white-space: normal;
+}
+
+.validation-message-error {
+    color: #dc2626;
+}
+
+.validation-message-warning {
+    color: #b45309;
 }
 
 .solver-params-count {
