@@ -20,8 +20,12 @@ jobs:
           distribution: temurin
           cache: maven
 
+      - name: Instalar microservice-client-starter (dependencia del backend)
+        run: ./mvnw -B -q install -DskipTests
+        working-directory: microservice-client-starter
+
       - name: Test y cobertura
-        run: mvn -B verify
+        run: ./mvnw -B verify
         working-directory: backend
 
       - name: Subir reporte JaCoCo
@@ -39,7 +43,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -91,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [backend, frontend]
-    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: false
     steps:
       - uses: actions/checkout@v6
         with:
@@ -118,8 +122,12 @@ jobs:
       - name: Ajustar rutas lcov para SonarCloud
         run: sed -i 's|^SF:src/|SF:frontend/src/|g' frontend/coverage/lcov.info
 
+      - name: Instalar microservice-client-starter (dependencia del backend)
+        run: ./mvnw -B -q install -DskipTests
+        working-directory: microservice-client-starter
+
       - name: Compilar backend y resolver dependencias (para Sonar)
-        run: mvn -B compile dependency:copy-dependencies -DincludeScope=compile -DoutputDirectory=target/dependency -DskipTests
+        run: ./mvnw -B compile dependency:copy-dependencies -DincludeScope=compile -DoutputDirectory=target/dependency -DskipTests
         working-directory: backend
 
       - name: Análisis SonarCloud

@@ -14,7 +14,6 @@ export function usePrincing() {
     const iPricing = ref()
     const contractError = ref()
     const updateError = ref()
-    const ymlUrl = ref()
     const autoRenew = ref()
     const pricingLocale = computed(() => resolveLocale())
     const phases = new Set([
@@ -78,7 +77,7 @@ export function usePrincing() {
     }
 
     function canLoadPricing() {
-        return contract.value && ymlUrl.value?.yamlPath
+        return contract.value
     }
 
     function checkPhaseEquals(_phase, namedPhase) {
@@ -129,7 +128,12 @@ export function usePrincing() {
     }
 
     function pricingUrl() {
-        return ymlUrl.value.yamlPath
+        const url =  new URL(
+               `${deliveraApi.getBaseUrl()}/api/v2/pricing`,
+                window.location.origin
+            ).href
+        return url
+        
     }
 
     function hasChanges() {
@@ -321,7 +325,6 @@ export function usePrincing() {
     onMounted(async () => {
             await Promise.all([
                 executeLoad(deliveraApi,"/pricing/contract", contract, contractError),
-                executeLoad(deliveraApi,"/pricing", ymlUrl, contractError)
             ])
             if (contract.value) {
                 autoRenew.value = contract.value?.billingPeriod?.autoRenew

@@ -105,6 +105,9 @@ public class SecurityConfig {
                 auth.requestMatchers(HttpMethod.POST, api + "/pricing/contract").hasRole(ADMIN);
                 auth.requestMatchers(HttpMethod.PUT, api + "/pricing/contract/autoRenew").hasRole(ADMIN);
 
+                // health-check
+                auth.requestMatchers("/actuator/health/**").permitAll();
+
                 auth.anyRequest().denyAll();
             });
 

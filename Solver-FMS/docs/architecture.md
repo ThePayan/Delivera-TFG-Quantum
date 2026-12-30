@@ -57,10 +57,9 @@ Each engine has its **own copy** of `CustomerDto`, `DepotDto`, `VehicleDto`, `Ro
 model, not the HTTP contract: the DTOs remain each engine's own.
 
 The practical consequence: **an engine only understands the fields its copy declares**. The gateway
-sends `DepotDto.maxDuration` and `CustomerDto.serviceDuration`, but only the genetic and annealing
-engines declare them; greedy and random silently ignore them. This works because Spring Boot
-disables `FAIL_ON_UNKNOWN_PROPERTIES` by default, so an extra field does not break
-deserialisation. The same happens in the other direction: only the annealing engine returns
+sends `DepotDto.maxDuration` and `CustomerDto.serviceDuration`, and every engine declares them. A
+copy that did not would silently ignore them, because Spring Boot disables
+`FAIL_ON_UNKNOWN_PROPERTIES` by default, so an extra field does not break deserialisation. The same happens in the other direction: only the annealing engine returns
 `trace`, and the gateway declares it optional in its `RoutingResponse` to let it through.
 
 If you add a field to the contract, bear this in mind: **it has to be replicated in the copy of
@@ -90,7 +89,7 @@ not an oversight.
 
 Past that, `EngineDispatcher` completes the **solver parameters** missing from the request with the
 default values declared in its metadata, so the engine always receives the full configuration. An
-undeclared parameter is discarded with a log warning; one outside the declared range returns 400.
+undeclared parameter is discarded with a log warning; one with an invalid value returns 422.
 See [solver-metadata.md](solver-metadata.md).
 
 The engines take for granted that this has already been validated and **do not check it again**. If
@@ -104,7 +103,7 @@ produce an `ArrayIndexOutOfBoundsException`, not a 400 error.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/fms/routing/solve` | Solves a problem sent in the request body |
-| `POST` | `/api/v1/fms/instances/send?fileName=p01&solverType=GREEDY` | Loads an instance from disk, maps it and solves it |
+| `POST` | `/api/v1/fms/instances/send?fileName=p01&solverType=GREEDY` | Loads an instance from disk, maps it, runs the same checks as `/solve` and solves it |
 | `GET` | `/api/v1/fms/instances` | Catalogue of standard instances with each one's properties |
 | `GET` | `/api/v1/fms/instances/{name}` | One instance with its depots, customers and vehicles |
 | `GET` | `/api/v1/fms/solvers` | Solver catalogue with their metadata |
@@ -151,12 +150,19 @@ only overrides the URLs, through environment variables:
 |---|---|
 | `FMS_ENGINES_GREEDY_URL` | `http://greedy-engine:8091` |
 | `FMS_ENGINES_RANDOM_URL` | `http://random-engine:8092` |
+| `FMS_ENGINES_RANDOM_ENABLED` | `false` |
 | `FMS_ENGINES_GENETIC_URL` | `http://genetic-engine:8093` |
 | `FMS_ENGINES_ANNEALING_URL` | `http://annealing-engine:8094` |
 | `FMS_INSTANCES_DIR` | `/app/instances-MD-CVRP-JSON` |
 
 The instance directory is mounted as a read-only volume from `./instances-MD-CVRP-JSON`, so
 instances can be added without rebuilding the image.
+
+The random engine is off by default. Its container belongs to the `random` Compose profile, so a
+plain `docker compose up` does not create it, and `fms.engines.random.enabled` is `false`, so the
+gateway leaves it out of the catalogue and the frontend does not show it. To bring it back, start
+the stack with `docker compose --profile random up` and set `FMS_ENGINES_RANDOM_ENABLED=true` in
+the gateway's environment.
 
 ## Error handling
 
@@ -174,8 +180,8 @@ docker compose up --build
 ```
 
 The containers share the `fms-network` network. The gateway declares `depends_on` with
-`condition: service_healthy`, so it does not start until the four engines answer their
-*healthcheck*.
+`condition: service_healthy`, so it does not start until the greedy, genetic and annealing
+engines answer their *healthcheck* (the quantum engine is optional, and random is off by default).
 
 The engines that depend on `routing-core` (genetic and annealing) are built with `./engines` as
 Docker context and `engines/<engine>/Dockerfile` as the file, because the image has to compile the

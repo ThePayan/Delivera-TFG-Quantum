@@ -76,6 +76,19 @@ public class EngineProperties {
         /** Permite ocultar un motor del catalogo sin borrar su configuracion. */
         private boolean enabled = true;
 
+        // Rutas del motor. Por defecto, las del contrato comun de los engines Java; un
+        // motor con otras rutas (como el de Python de la linea cuantica) las declara.
+
+        /** Ruta a la que se envia el problema para resolverlo. */
+        @NotBlank
+        private String path = "/api/v1/engine/solve";
+
+        @NotBlank
+        private String healthPath = "/actuator/health";
+
+        /** Analisis previo sin resolver. Sin valor, el motor no lo ofrece. */
+        private String analyzePath;
+
         /** Parametros de invocacion que acepta el motor. */
         private List<@Valid Parameter> parameters = new ArrayList<>();
 
@@ -143,6 +156,30 @@ public class EngineProperties {
             this.order = order;
         }
 
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        public String getHealthPath() {
+            return healthPath;
+        }
+
+        public void setHealthPath(String healthPath) {
+            this.healthPath = healthPath;
+        }
+
+        public String getAnalyzePath() {
+            return analyzePath;
+        }
+
+        public void setAnalyzePath(String analyzePath) {
+            this.analyzePath = analyzePath;
+        }
+
         public boolean isEnabled() {
             return enabled;
         }
@@ -180,6 +217,8 @@ public class EngineProperties {
         private Double max;
 
         private boolean required;
+
+        private List<String> values;
 
         public String getName() {
             return name;
@@ -235,6 +274,14 @@ public class EngineProperties {
 
         public void setRequired(boolean required) {
             this.required = required;
+        }
+
+        public List<String> getValues() {
+            return values;
+        }
+
+        public void setValues(List<String> values) {
+            this.values = values;
         }
     }
 

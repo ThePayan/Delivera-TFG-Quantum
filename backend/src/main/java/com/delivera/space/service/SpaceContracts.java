@@ -20,6 +20,7 @@ import io.github.isagroup.spaceclient.SpaceClient;
 import io.github.isagroup.spaceclient.types.BillingPeriod;
 import io.github.isagroup.spaceclient.types.Contract;
 import io.github.isagroup.spaceclient.types.ContractToCreate;
+import io.github.isagroup.spaceclient.types.PricingYaml;
 import io.github.isagroup.spaceclient.types.Subscription;
 import io.github.isagroup.spaceclient.types.ContractToCreate.BillingPeriodToCreate;
 import io.github.isagroup.spaceclient.types.UserContact;
@@ -181,6 +182,9 @@ public class SpaceContracts {
     }
 
 
+    public PricingYaml getPricingYaml() {
+        return spaceClient.pricings.getYaml(service, version);
+    }
 
     public Contract getContract(String userId){
         Contract contract = spaceClient.contracts.getContract(userId);

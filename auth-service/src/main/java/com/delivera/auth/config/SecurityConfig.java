@@ -64,6 +64,10 @@ public class SecurityConfig {
                 auth.requestMatchers(HttpMethod.PUT,api + "/auth/device/others/revoke").permitAll();
                 //auth.requestMatchers(api + "/auth/**").permitAll();
                 auth.requestMatchers(api + "/.well-known/jwks.json").permitAll();
+
+                // health-check
+                auth.requestMatchers("/actuator/health/**").permitAll();
+
                 auth.anyRequest().denyAll();
             });
             

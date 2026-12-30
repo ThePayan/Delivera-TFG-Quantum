@@ -21,7 +21,9 @@ import { useRoutesModes } from "./useRoutesMode"
 import {  useRoutesData } from "./useRoutesData"
 import { useRoutesSolver } from "./useRoutesSolver"
 import { useRoutesGrouping } from "./useRoutesGrouping"
+import { useRoutesValidation } from "./useRoutesValidation"
 import { useNumberFormat } from "./useNumberFormat"
+import { useSpaceJwt } from "./useSpaceJwt"
 
 
 
@@ -29,6 +31,14 @@ export function useRoutes() {
 
     const CLUSTER_COLOR = "#a78bfa"
     const DEPOT_COLOR = "#7c3aed"
+    // Color de cada ranura según el peor veredicto de la comprobación.
+    const VALIDATION_COLORS = {
+        ok: "#16a34a",
+        warning: "#d97706",
+        error: "#dc2626",
+        failed: "#6b7280",
+        noDepot: "#6b7280",
+    }
 
     // =====================================
     // [START] MAP
@@ -56,7 +66,22 @@ export function useRoutes() {
     // =====================================
     const {numberI18n} = useNumberFormat()
 
+    const maxActiveOrdersLabel = "maxActiveOrders"
+
     const maxPerExecution = ref(20)
+
+
+    const {
+        featureContexts,
+        errorLoadingJwt
+    } = useSpaceJwt()
+
+    watch(featureContexts, () => {
+        const activeOrderslimit = featureContexts.value.find(
+            faeture => faeture.name === maxActiveOrdersLabel
+        ).limit
+        maxPerExecution.value = activeOrderslimit ?? 20
+    })
 
     const wizard = useRoutesWizard()
     const {goToPhase} = wizard
@@ -69,8 +94,8 @@ export function useRoutes() {
         addDepots, 
         drawRoutes,
         unmountMap,
-        addRootSolutionToMap,
-        unmountRootLayer,
+        clearSolution,
+        clearSolutions,
         benchmarkAccumulateRealCostBySlotAndSolver
         
     } = mapUtils
@@ -80,8 +105,9 @@ export function useRoutes() {
         data,
         dataError,
         selectedBenchmark,
+        allBenchmarkError,
         deliveryWindowConfig,
-        loadInitialData: loadInitialData,
+        loadInitialData,
         isBenchmark,
         isCustomMode
     } = dataUtils
@@ -95,7 +121,12 @@ export function useRoutes() {
         groupsRows
     } = groupingUtils
     const solverUtils = useRoutesSolver(wizard,modesUtils, groupingUtils)
-    const {executeAllSelected,executeSlots, getSolverDistance, routesBySolver} = solverUtils
+    const validationUtils = useRoutesValidation(solverUtils, groupingUtils, dataUtils)
+
+    // Las rutas del mapa y su distancia real también son de las ranuras con las que se calcularon.
+    watch(solverUtils.slotRows, () => clearSolutions({layerOverlay}))
+    const { validationRows, validateSlots, resetValidation } = validationUtils
+    const {executeAllSelected,executeSlots, getSolverDistance, routesBySolver, routesErrors, paramsErrors} = solverUtils
     const { t } = useI18n() 
     let initialCustomerLayer = null
     let initalDepotLayer = null
@@ -103,12 +134,26 @@ export function useRoutes() {
     const groupLayers = ref([])
     const selectedClusterId = ref(null)
 
+    const globlaErrors = computed(() => {
+        return [
+            { source:"availableSolvers" ,error: errorLoadingJwt.value},
+            {source: "benchmarksLoad", error: allBenchmarkError.value},
+            { source:"obtainingData", error: dataError.value},
+            {source: "groupingData", error: groupsError.value},
+            ...routesErrors.value,
+            ...paramsErrors.value
+        ]
+    })
+    
+
     const computedMetricsBySlot = computed(() => {
         const result = []
         Object.entries(realCostBySlot.value)
         .forEach(([slotId,v]) => {
             Object.entries(v).forEach(([solverType,metrics]) => {
                 const solverDistance = getSolverDistance({slotId, solverType})
+                // Sin solución vigente (se está repitiendo, o falló) no hay nada que comparar.
+                if (solverDistance === undefined) return
                 result.push({
                     id: slotId, 
                     solverType: t(`routes.solvers.${solverType}.name`), 
@@ -199,7 +244,46 @@ export function useRoutes() {
    
     
 
+    function groupIdsOfSlot(slotId) {
+        return groupingUtils.getSlots()[slotId]?.ids || new Set()
+    }
+
+    // Pinta los clientes de cada ranura con el color de su peor veredicto, en lugar de un
+    // círculo en el centroide: el centroide de un grupo disperso cae donde no hay nadie.
+    // Al volver a agrupar se crean capas nuevas, así que el color se reinicia solo.
+    function colorSlotsByValidation() {
+        const clustersById = Object.fromEntries((groups.value?.clusters || []).map(c => [c.id, c]))
+        const layersById = Object.fromEntries((groupLayers.value || []).map(({ id, layer }) => [id, layer]))
+        for (const { id: slotId, status } of validationRows.value) {
+            for (const groupId of groupIdsOfSlot(slotId)) {
+                const layer = layersById[groupId]
+                const cluster = clustersById[groupId]
+                if (!layer || !cluster) continue
+                layer.clearLayers()
+                addCustomers({ map: layer, customers: cluster.customers, customColor: VALIDATION_COLORS[status] })
+            }
+        }
+    }
+
+    // Encuadra el mapa en los clientes de una ranura (fila pulsada en el panel de comprobación).
+    function zoomToSlot(slotId) {
+        const groupIds = groupIdsOfSlot(slotId)
+        const points = (groups.value?.clusters || [])
+            .filter(cluster => groupIds.has(cluster.id))
+            .flatMap(cluster => cluster.customers || [])
+            .filter(customer => customer.lat != null && customer.lng != null)
+            .map(customer => [customer.lat, customer.lng])
+        if (!map || !points.length) return
+        map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 14 })
+    }
+
+    async function runValidation() {
+        await validateSlots()
+        if (map) colorSlotsByValidation()
+    }
+
     function removeGroupLayers() {
+        resetValidation()
         for (const {id, layer} of groupLayers.value || []) {
             layer.remove()
             layerOverlay.removeLayer(layer)
@@ -252,7 +336,7 @@ export function useRoutes() {
         initialCustomerLayer = null
         initalDepotLayer = null
         finalDepotLayer = null
-        unmountRootLayer({layerOverlay})
+        clearSolutions({layerOverlay})
         unmountMap(map,layersBySolver,layerOverlay)
     })
 
@@ -297,6 +381,12 @@ export function useRoutes() {
     }
 
     async function  runSolvers() {
+        // Si alguno falla al repetirlo, no deben quedar en el mapa sus rutas anteriores.
+        for (const slotRow of solverUtils.slotRows.value) {
+            solverUtils.getSolverNames()
+                .filter(name => slotRow[name])
+                .forEach(solverType => clearSolution({slotId: slotRow.id, solverType}))
+        }
         if (isBenchmark()) {
             // drawRoutes --> This will calculate OSMR routes, however benchmarks have clients in the ocean and sea, so it will not draw any route.
             executeSlots({
@@ -306,8 +396,11 @@ export function useRoutes() {
                 urlBase: `/fms/routing/solve/benchmarks/${selectedBenchmark.value}/cluster`
             })
         } else {
-            executeSlots({data, layersBySolver, drawFunction: drawRoutes })
-            .then(() => addRootSolutionToMap({map, layerOverlay}))
+            executeSlots({
+                data,
+                layersBySolver,
+                drawFunction: solution => drawRoutes({...solution, map, layerOverlay})
+            })
         }
         
         
@@ -324,8 +417,13 @@ export function useRoutes() {
         ...groupingUtils,
         ...modesUtils,
         ...solverUtils,
+        ...validationUtils,
+        runValidation,
+        zoomToSlot,
         mapEl,
         computedMetricsBySlot,
+        featureContexts,
+        globlaErrors,
         runSolvers,
         runInitialData,
         runGrouping,

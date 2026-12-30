@@ -11,6 +11,8 @@ class DtoMapper:
             x=customer.lng,
             y=customer.lat,
             demand=customer.demand,
+            service_duration=customer.service_duration,
+            matrix_index=customer.matrix_index,
             internal_nodes=(
                 [
                     DtoMapper.to_customer(node)
@@ -27,6 +29,8 @@ class DtoMapper:
             id=depot.id,
             x=depot.lng,
             y=depot.lat,
+            matrix_index=depot.matrix_index,
+            max_duration=depot.max_duration,
         )
 
     @staticmethod

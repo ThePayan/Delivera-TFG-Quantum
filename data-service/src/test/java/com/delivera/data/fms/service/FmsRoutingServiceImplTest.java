@@ -1,8 +1,19 @@
 package com.delivera.data.fms.service;
 
+import com.delivera.client.config.properties.SecurityUtils;
 import com.delivera.data.depot.dto.RoutableUnit;
 import com.delivera.data.depot.repository.OperationalUnitRepository;
-import com.delivera.data.fms.dto.*;
+
+import com.delivera.data.fms.dto.solver.cluster.ClusterConfig;
+import com.delivera.data.fms.dto.solver.cluster.DbscanResult;
+import com.delivera.data.fms.dto.solver.cluster.DeliveryWindow;
+import com.delivera.data.fms.dto.solver.data.VehicleDto;
+import com.delivera.data.fms.dto.solver.data.VehicleProjection;
+import com.delivera.data.fms.dto.solver.info.TypeSolver;
+import com.delivera.data.fms.dto.solver.request.RoutingRequest;
+import com.delivera.data.fms.service.solver.FmsAvailableSolvers;
+import com.delivera.data.fms.service.solver.FmsClusterService;
+import com.delivera.data.fms.service.solver.FmsRoutingServiceImpl;
 import com.delivera.data.order.dto.RoutableOrder;
 import com.delivera.data.order.repository.OrderRepository;
 import com.delivera.data.vehicle.repository.VehicleRepository;
@@ -17,11 +28,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,6 +45,22 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import com.delivera.data.fms.dto.solver.Instance.InstanceCatalog;
+import com.delivera.data.fms.dto.solver.Instance.InstanceDetail;
+import com.delivera.data.fms.dto.solver.data.CustomerDto;
+import com.delivera.data.fms.dto.solver.data.DepotDto;
+import com.delivera.data.fms.service.solver.SolverClient;
+
+import static org.mockito.Mockito.*;
+
+import com.delivera.data.fms.dto.solver.Instance.InstanceDetail;
+import com.delivera.data.fms.dto.solver.data.CustomerDto;
+import com.delivera.data.fms.dto.solver.data.DepotDto;
+import com.delivera.data.fms.dto.solver.data.VehicleProjection;
+import com.delivera.data.fms.dto.solver.request.RoutingResponse;
+
+import org.mockito.ArgumentCaptor;
 
 @ExtendWith(MockitoExtension.class)
 class FmsRoutingServiceImplTest {
@@ -43,6 +73,15 @@ class FmsRoutingServiceImplTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private SolverClient solverClient;
+
+    @Mock
+    private FmsAvailableSolvers fmsAvailableSolvers;
+
+    @Mock
+    private SecurityUtils securityUtils;
 
     @Mock
     private VehicleRepository vehicleRepository;
@@ -446,7 +485,8 @@ class FmsRoutingServiceImplTest {
                             List.of(),
                             List.of(),
                             new double[0][0],
-                            TypeSolver.GREEDY
+                            TypeSolver.GREEDY,
+                            Map.of()
                     );
         
             DbscanResult expected =
@@ -494,7 +534,8 @@ class FmsRoutingServiceImplTest {
                                 List.of(),
                                 List.of(),
                                 new double[0][0],
-                                TypeSolver.GREEDY
+                                TypeSolver.GREEDY, 
+                                Map.of()
                         );
 
                 DbscanResult expected =
@@ -596,4 +637,510 @@ class FmsRoutingServiceImplTest {
             assertThat(result.distanceMatrix().length)
                     .isEqualTo(2);
         }
+        @Test
+        void getInstanceSummaries_shouldReturnCatalog() {
+
+                // ARRANGE
+                InstanceCatalog expected =
+                        mock(InstanceCatalog.class);
+
+                mockGetRequest(
+                        "/api/v1/fms/instances",
+                        InstanceCatalog.class,
+                        expected
+                );
+
+                // ACT
+                InstanceCatalog result =
+                        service.getInstanceSummaries();
+
+                // ASSERT
+                assertThat(result)
+                        .isSameAs(expected);
+        }
+
+       @Test
+        void getInstance_shouldBuildRoutingRequest() {
+
+                // ARRANGE
+                DepotDto depot =
+                        new DepotDto("D1", 40.0, -3.0, 0);
+
+                CustomerDto customer =
+                        new CustomerDto("C1", 1, 40.1, -3.1, 1);
+
+                VehicleProjection vehicle =
+                        new VehicleProjection("V1", 100, "D1");
+
+                InstanceDetail detail =
+                        new InstanceDetail(
+                        null,
+                        List.of(depot),
+                        List.of(customer),
+                        List.of(vehicle)
+                        );
+
+                mockGetRequest(
+                        "/api/v1/fms/instances/P01",
+                        InstanceDetail.class,
+                        detail
+                );
+
+                // ACT
+                RoutingRequest result =
+                        service.getInstance(
+                        "P01",
+                        TypeSolver.GREEDY,
+                        false
+                        );
+
+                // ASSERT
+                assertThat(result.depots())
+                        .containsExactly(depot);
+
+                assertThat(result.customers())
+                        .containsExactly(customer);
+
+                assertThat(result.vehicles())
+                        .containsExactly(vehicle);
+
+                assertThat(result.solverType())
+                        .isEqualTo(TypeSolver.GREEDY);
+
+                assertThat(result.distanceMatrix().length)
+                        .isZero();
+        }
+
+        @Test
+        void getInstance_shouldBuildDistanceMatrixWhenEnabled() {
+
+                // ARRANGE
+                DepotDto depot =
+                        new DepotDto("D1", 40.0, -3.0, 0);
+
+                CustomerDto customer =
+                        new CustomerDto("C1", 1, 41.0, -4.0, 1);
+
+                InstanceDetail detail =
+                        new InstanceDetail(
+                        null,
+                        List.of(depot),
+                        List.of(customer),
+                        List.of()
+                        );
+
+                mockGetRequest(
+                        "/api/v1/fms/instances/P01",
+                        InstanceDetail.class,
+                        detail
+                );
+
+                // ACT
+                RoutingRequest result =
+                        service.getInstance(
+                        "P01",
+                        TypeSolver.GREEDY,
+                        true
+                        );
+
+                // ASSERT
+                double[][] matrix = result.distanceMatrix();
+
+                assertThat(matrix.length)
+                        .isEqualTo(2);
+
+                assertThat(matrix[0][0])
+                        .isZero();
+
+                assertThat(matrix[1][1])
+                        .isZero();
+
+                assertThat(matrix[0][1])
+                        .isGreaterThan(0);
+
+                assertThat(matrix[0][1])
+                        .isEqualTo(matrix[1][0]);
+        }
+
+        @Test
+        void solverForInstance_shouldFilterAndSolve() {
+
+                // ARRANGE
+
+                List<DepotDto> depots = List.of(
+                        new DepotDto("D1", 40.0, -3.0, 0),
+                        new DepotDto("D2", 41.0, -4.0, 1),
+                        new DepotDto("D3", 42.0, -5.0, 2)
+                );
+
+                List<CustomerDto> customers = List.of(
+                        new CustomerDto("C1", 1, 40.1, -3.1, 3),
+                        new CustomerDto("C2", 1, 41.1, -4.1, 4),
+                        new CustomerDto("C3", 1, 42.1, -5.1, 5),
+                        new CustomerDto("C4", 1, 43.1, -6.1, 6)
+                );
+
+                List<VehicleProjection> vehicles = List.of(
+                        new VehicleProjection("V1", 100, "D1"),
+                        new VehicleProjection("V2", 100, "D2"),
+                        new VehicleProjection("V3", 100, "D3")
+                );
+
+                InstanceDetail detail = new InstanceDetail(
+                        null,
+                        depots,
+                        customers,
+                        vehicles
+                );
+
+                mockGetRequest(
+                        "/api/v1/fms/instances/P01",
+                        InstanceDetail.class,
+                        detail
+                );
+
+                RoutingResponse expectedResponse =
+                        mock(RoutingResponse.class);
+
+                when(solverClient.solve(any(RoutingRequest.class)))
+                        .thenReturn(expectedResponse);
+
+                // ACT
+
+                RoutingResponse result =
+                        service.solverForInstance(
+                        "P01",
+                        Set.of("C1", "C3"),
+                        Set.of("D2"),
+                        TypeSolver.GREEDY
+                        );
+
+                // ASSERT
+
+                assertThat(result)
+                        .isSameAs(expectedResponse);
+
+                ArgumentCaptor<RoutingRequest> captor =
+                        ArgumentCaptor.forClass(RoutingRequest.class);
+
+                verify(solverClient).solve(captor.capture());
+
+                RoutingRequest request = captor.getValue();
+
+                // DEPOTS
+
+                assertThat(request.depots())
+                        .extracting(DepotDto::id)
+                        .containsExactly("D2");
+
+                // CUSTOMERS
+
+                assertThat(request.customers())
+                        .extracting(CustomerDto::id)
+                        .containsExactly("C1", "C3");
+
+                // VEHICLES
+
+                assertThat(request.vehicles())
+                        .extracting(VehicleProjection::getId)
+                        .containsExactly("V2");
+
+                // INDEXES
+
+                assertThat(request.depots())
+                        .extracting(DepotDto::matrixIndex)
+                        .containsExactly(0);
+
+                assertThat(request.customers())
+                        .extracting(CustomerDto::matrixIndex)
+                        .containsExactly(1, 2);
+
+                // MATRIX
+
+                assertThat(request.distanceMatrix().length)
+                        .isEqualTo(3);
+
+                for (double[] row : request.distanceMatrix()) {
+                        assertThat(row.length).isEqualTo(3);
+                }
+
+                // SOLVER
+
+                assertThat(request.solverType())
+                        .isEqualTo(TypeSolver.GREEDY);
+        }
+
+        @Test
+        void clustersForInstance_shouldBuildAndCluster() {
+
+                DepotDto depot = new DepotDto(
+                        "D1", 40.0, -3.0, 0
+                );
+
+                CustomerDto customer = new CustomerDto(
+                        "C1", 1, 41.0, -4.0, 1
+                );
+
+                InstanceDetail detail = new InstanceDetail(
+                        null,
+                        List.of(depot),
+                        List.of(customer),
+                        List.of()
+                );
+
+                mockGetRequest(
+                        "/api/v1/fms/instances/P01",
+                        InstanceDetail.class,
+                        detail
+                );
+
+                ClusterConfig config = ClusterConfig.builder().build();
+
+                DbscanResult expected = DbscanResult.builder()
+                        .clusters(List.of())
+                        .build();
+
+                when(clusterService.clusterClients(
+                        eq(config),
+                        anyList(),
+                        anyList(),
+                        any(double[][].class)
+                )).thenReturn(expected);
+
+                DbscanResult result = service.clustersForInstance(
+                        "P01",
+                        config,
+                        TypeSolver.GREEDY
+                );
+
+                assertThat(result).isSameAs(expected);
+
+                ArgumentCaptor<double[][]> matrixCaptor =
+                        ArgumentCaptor.forClass(double[][].class);
+
+                verify(clusterService).clusterClients(
+                        eq(config),
+                        eq(List.of(customer)),
+                        eq(List.of(depot)),
+                        matrixCaptor.capture()
+                );
+
+                double[][] matrix = matrixCaptor.getValue();
+
+                assertThat(matrix.length).isEqualTo(2);
+                assertThat(matrix[0][1]).isGreaterThan(0);
+                assertThat(matrix[0][1]).isEqualTo(matrix[1][0]);
+        }
+
+        @Test
+        void solverForCompany_shouldBuildAndSolve() {
+
+                Set<UUID> customers = Set.of(customer1Id);
+                Set<UUID> depots = Set.of(depot1Id);
+
+                RoutingRequest request = new RoutingRequest(
+                        "test",
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        new double[0][0],
+                        TypeSolver.GREEDY,
+                        Map.of()
+                );
+
+                RoutingResponse expected =
+                        mock(RoutingResponse.class);
+
+                FmsRoutingServiceImpl spy = Mockito.spy(service);
+
+                doReturn(request).when(spy)
+                        .getRoutingRequestForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.GREEDY
+                        );
+
+                when(solverClient.solve(request))
+                        .thenReturn(expected);
+
+                RoutingResponse result = spy.solverForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.GREEDY
+                );
+
+                assertThat(result).isSameAs(expected);
+
+                verify(spy).getRoutingRequestForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.GREEDY
+                );
+
+                verify(solverClient).solve(request);
+        }
+
+        @SuppressWarnings("unchecked")
+        @Test
+        void analyzeForCompany_shouldBuildAndAnalyze() {
+
+                Set<UUID> customers = Set.of(customer1Id);
+                Set<UUID> depots = Set.of(depot1Id);
+
+                RoutingRequest request = new RoutingRequest(
+                        "test",
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        new double[0][0],
+                        TypeSolver.QISKIT,
+                        Map.of()
+                );
+
+                Map<String, Object> expected =
+                        Map.of("is_viable", true);
+
+                FmsRoutingServiceImpl spy = Mockito.spy(service);
+
+                doReturn(request).when(spy)
+                        .getRoutingRequestForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.QISKIT
+                        );
+
+                RestClient.ResponseSpec responseSpec =
+                        mockPostAnalyze();
+
+                when(responseSpec.body(
+                        any(ParameterizedTypeReference.class)
+                )).thenReturn(expected);
+
+                Map<String, Object> result = spy.analyzeForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.QISKIT
+                );
+
+                assertThat(result).isEqualTo(expected);
+
+                verify(spy).getRoutingRequestForCompany(
+                        companyId,
+                        customers,
+                        depots,
+                        TypeSolver.QISKIT
+                );
+        }
+
+        @SuppressWarnings("unchecked")
+        @Test
+        void analyzeForInstance_shouldFilterAndAnalyze() {
+
+                InstanceDetail detail = new InstanceDetail(
+                        null,
+                        List.of(
+                        new DepotDto("D1", 40.0, -3.0, 0),
+                        new DepotDto("D2", 41.0, -4.0, 1)
+                        ),
+                        List.of(
+                        new CustomerDto("C1", 1, 40.1, -3.1, 2),
+                        new CustomerDto("C2", 1, 41.1, -4.1, 3)
+                        ),
+                        List.of(
+                        new VehicleProjection("V1", 100, "D1"),
+                        new VehicleProjection("V2", 100, "D2")
+                        )
+                );
+
+                mockGetRequest(
+                        "/api/v1/fms/instances/P01",
+                        InstanceDetail.class,
+                        detail
+                );
+
+                RestClient.ResponseSpec responseSpec =
+                        mockPostAnalyze();
+
+                Map<String, Object> expected =
+                        Map.of("is_viable", true);
+
+                when(responseSpec.body(
+                        any(ParameterizedTypeReference.class)
+                )).thenReturn(expected);
+
+                Map<String, Object> result = service.analyzeForInstance(
+                        "P01",
+                        Set.of("C2"),
+                        Set.of("D2"),
+                        TypeSolver.QISKIT
+                );
+
+                assertThat(result).isEqualTo(expected);
+        }
+
+        // ========================= HELPER =================================
+
+        private <T> void mockGetRequest(
+                String uri,
+                Class<T> responseType,
+                T response
+        ) {
+
+                @SuppressWarnings("unchecked")
+                RestClient.RequestHeadersUriSpec<?> uriSpec =
+                        mock(RestClient.RequestHeadersUriSpec.class);
+
+                RestClient.ResponseSpec responseSpec =
+                        mock(RestClient.ResponseSpec.class);
+
+                doReturn(uriSpec)
+                        .when(fmsRoutingClient)
+                        .get();
+
+                doReturn(uriSpec)
+                        .when(uriSpec)
+                        .uri(uri);
+
+                when(uriSpec.retrieve())
+                        .thenReturn(responseSpec);
+
+                when(responseSpec.body(responseType))
+                        .thenReturn(response);
+        }
+
+        private RestClient.ResponseSpec mockPostAnalyze() {
+
+                RestClient.RequestBodyUriSpec bodySpec =
+                        mock(RestClient.RequestBodyUriSpec.class);
+
+                RestClient.ResponseSpec responseSpec =
+                        mock(RestClient.ResponseSpec.class);
+
+                doReturn(bodySpec)
+                        .when(fmsRoutingClient)
+                        .post();
+
+                doReturn(bodySpec)
+                        .when(bodySpec)
+                        .uri("/api/v1/fms/routing/analyze");
+
+                doReturn(bodySpec)
+                        .when(bodySpec)
+                        .contentType(MediaType.APPLICATION_JSON);
+
+                doReturn(bodySpec)
+                        .when(bodySpec)
+                        .body(any(RoutingRequest.class));
+
+                when(bodySpec.retrieve())
+                        .thenReturn(responseSpec);
+
+                return responseSpec;
+        }
+
 }

@@ -1,6 +1,6 @@
 # quantum-engine
 
-**Port 8095** · Python 3.14 / FastAPI + Qiskit + D-Wave Ocean · code in [`engines/quantum-solver-ms`](../../engines/quantum-solver-ms) · solvers `QISKIT` and `DWAVE`
+**Port 8095** · Python 3.14 / FastAPI + Qiskit + D-Wave Ocean · code in [`engines/quantum-solver-ms`](../../engines/quantum-solver-ms) · solvers `QISKIT`, `DWAVE` and `HGS`
 
 ## What it is for
 
@@ -22,23 +22,24 @@ image, dependencies, port and health check. The `quantum-engine` service in
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Service details and supported backends; used by the Docker health check |
-| GET | `/actuator/health` | Gateway health probe. Not available yet (see below) |
+| GET | `/health` | Service details and supported backends; used by the Docker health check and the gateway's probe |
 | POST | `/api/v1/quantum-routing/analyze` | Initial viability filter on a `cqvrp` request, without solving |
-| POST | `/api/v2/quantum-routing/analyze` | The same filter on a Delivera request, translated by the adapter |
+| POST | `/api/v2/quantum-routing/analyze` | The same filter on a Delivera request, translated by the adapter, plus a `warnings` array for the gateway's validation |
 | POST | `/api/v1/quantum-routing/solve` | Solves a `cqvrp` request and returns routes and metrics |
+| POST | `/api/v2/QISKIT/solve` | Solves a Delivera request on the Qiskit backend, reading the options from `parameters` |
+| POST | `/api/v2/DWAVE/solve` | Solves a Delivera request on the D-Wave backend, reading the options from `parameters` |
 | POST | `/api/v1/HGS-ADC/solve` | Solves a Delivera request with PyVRP, reading the options from `parameters` |
 | POST | `/api/v1/adapter/test`, `/api/v1/manifest/test` | Debugging: the adapter's translation and the service manifest |
 
-The quantum path still uses the `cqvrp` contract (x/y coordinates, fleet per depot, options in
-`X-*` headers). The adapter in `api/adapter` already translates Delivera requests, but there is no
-`/api/v1/engine/solve` yet, which is the endpoint the gateway calls.
+Inside, the quantum path still uses the `cqvrp` contract (x/y coordinates, fleet per depot,
+options in `X-*` headers). The `/api/v2/*` endpoints wrap it: the adapter in `api/adapter`
+translates the Delivera request, passes its `parameters` as those options and translates the
+response back.
 
 ## In the gateway
 
 `cqvrp` has two quantum backends, and the gateway registers each one as its own solver. Both point
-to this same engine, which will choose the backend from the request's `solverType` once the
-contract adapter exists (today `cqvrp` chooses it with the `X-Target-Quantum-Backend` header):
+to this same engine, and each solver has its own solve path, which picks the backend:
 
 | Solver | Backend | Where it runs | Qubit limit |
 | --- | --- | --- | --- |
@@ -47,14 +48,30 @@ contract adapter exists (today `cqvrp` chooses it with the `X-Target-Quantum-Bac
 
 Both appear in `GET /api/v1/fms/solvers` with their metadata and parameters (blocks
 `fms.engines.qiskit` and `fms.engines.dwave` in the gateway's `application.yml`), and the gateway
-validates those parameters like any other solver's. Two things do not work yet:
+validates those parameters like any other solver's. Each block declares the engine's own paths
+(see [solver-metadata.md](../solver-metadata.md)): health on `/health`, solving on
+`/api/v2/QISKIT/solve` or `/api/v2/DWAVE/solve`, and analysis on `/api/v2/quantum-routing/analyze`.
 
-- **Status `DOWN`.** The gateway probes `/actuator/health`, which `cqvrp` does not have yet.
-- **Solving returns 404.** The gateway sends the problem to `/api/v1/engine/solve`, and the engine
-  only has the `cqvrp` endpoints. It will work once the contract adapter exists.
+- **Analysis.** `POST /api/v1/fms/routing/analyze` with `solverType` `QISKIT` or `DWAVE` forwards
+  the problem to `/api/v2/quantum-routing/analyze` and returns the initial viability filter
+  untouched. The routes wizard uses it to show the quantum viability of each group.
+- **Validation.** `POST /api/v1/fms/routing/validate` with `solverType` `QISKIT` or `DWAVE` also
+  calls that analysis. When the filter rejects the problem, the v2 analysis carries a
+  `QUANTUM_NOT_VIABLE` entry in its top-level `warnings` array, which the gateway merges into its
+  report. It is a warning and never an error: the engine still solves the problem with the
+  classical fallback (PyVRP). The filter is the same for both solvers and does not count qubits.
+- **Solving.** `POST /api/v1/fms/routing/solve` sends the problem to the solver's `/api/v2/*`
+  endpoint. `solverUsed` is `"QISKIT"` or `"DWAVE"` when the quantum route solves the problem and
+  `"HGS"` when the classical fallback does. Unlike `/api/v1/quantum-routing/solve`, these
+  endpoints do not run PyVRP afterwards to compare costs, because the response has no metrics.
 
-`FMS_ENGINES_QISKIT_ENABLED=false` or `FMS_ENGINES_DWAVE_ENABLED=false` in the gateway removes
-either one from the catalogue.
+The engine also serves a third solver, `HGS` (block `fms.engines.hgs`): PyVRP's hybrid genetic
+search, solved through `/api/v1/HGS-ADC/solve`, which already spoke the Delivera contract. It
+declares `classicalTimeLimit` (5 s by default), `seed` and `maxVehicleRepetition`, and answers with
+`solverUsed: "HGS"`. data-service also accepts the `"HGS-ADC"` of earlier engine versions.
+
+`FMS_ENGINES_QISKIT_ENABLED=false`, `FMS_ENGINES_DWAVE_ENABLED=false` or
+`FMS_ENGINES_HGS_ENABLED=false` in the gateway removes that solver from the catalogue.
 
 ## D-Wave credentials
 
@@ -83,6 +100,20 @@ run that happens.
 | Parameter | Type | Default | Range | `cqvrp` header | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `classicalTimeLimit` | INTEGER | 60 | 1–300 | `X-Classical-Time-Limit` | Same as in `QISKIT` |
+
+`HGS`:
+
+| Parameter | Type | Default | Range | Meaning |
+| --- | --- | --- | --- | --- |
+| `classicalTimeLimit` | DECIMAL | 5.0 | 0.1–300 | Search time in seconds. PyVRP uses all of it |
+| `seed` | INTEGER | Omitted, the engine uses 42 | 0–2147483647 | Seed of the search |
+| `maxVehicleRepetition` | INTEGER | 1 | 1–10 | Maximum number of trips per vehicle, the first one included |
+| `vehicleStrategy` | ENUM | `future_hybrid` | `robin_round`, `distance`, `load`, `hybrid`, `future_hybrid` | How trips are shared out among equivalent vehicles |
+| `vehicleStrategyConfig` | ENUM | `interurban` | `urban`, `interurban`, `heavy_goods`, `balanced` | Weights of distance and load in the two hybrid strategies; the others ignore it |
+
+`vehicleStrategy` and `vehicleStrategyConfig` only have an effect when `maxVehicleRepetition` is
+above 1: with a single trip per vehicle every route goes to an unused one. `hybrid` and
+`future_hybrid` currently give the same assignment.
 
 `maxQubits`, `quantumTimeoutSeconds` and `includeMtz` do not apply to D-Wave: `cqvrp` ignores
 them on that path, always includes MTZ in the CQM and does not limit its run time (Leap's default
@@ -118,15 +149,15 @@ code used for counting must match the service version used for the HTTP `/analyz
 
 ## Pending changes in the engine
 
-The engine already transpiles QAOA circuits to basic gates, reads results by variable name and
-rejects infeasible or incomplete routes. Simulation uses `StatevectorSampler` below 18 qubits
-and Aer from 18, selecting GPU when Aer offers it, otherwise CPU. Remaining integration work:
+The solving and analysis endpoints run in worker threads, so a long run does not block `/health`
+or other requests. The engine already transpiles QAOA circuits to basic gates, reads results by
+variable name and rejects infeasible or incomplete routes. Simulation uses `StatevectorSampler` below 18 qubits
+and Aer from 18, selecting GPU when Aer offers it, otherwise CPU. The gateway no longer needs
+`/api/v1/engine/solve` or `/actuator/health` from this engine: it uses the paths each solver
+declares. Remaining integration work:
 
-- `POST /api/v1/engine/solve`, translating the request, parameters and response to the gateway contract.
-- `GET /actuator/health`, the path the gateway probes.
 - `QUANTUM_MAX_QUBITS` as the default and upper bound of the `X-Max-Qubits` header, instead of a
   fixed 24.
-- Synchronous solving endpoints, so a long run does not block the health endpoints.
 
 ## Running it
 

@@ -72,6 +72,7 @@ def prepare_quantum_subrequests(
             depots=[depot],
             customers=customers,
             vehicles=vehicles,
+            distance_matrix=request.distance_matrix,
         )
         k_i = calculate_cluster_k(region_request)
         requested_k = k_i + k_offset
@@ -105,6 +106,9 @@ def prepare_quantum_subrequests(
             depots=[depot],
             customers=compressed_customers,
             vehicles=vehicles_by_depot[depot.id],
+            # Los índices son los de la petición original, así que la matriz
+            # viaja completa: los Súper-Clientes apuntan a la fila de su medoide.
+            distance_matrix=request.distance_matrix,
         )
         subrequests.append(subrequest)
         
@@ -129,6 +133,19 @@ def prepare_quantum_subrequests(
         "gap_regions": len(regions),
         "gap_non_empty_regions": len(subrequests),
     }
+
+
+def _check_route_durations(request: RoutingRequest, response: RoutingResponse) -> None:
+    """El QUBO no modela la duración: el candidato que se pasa del límite se descarta."""
+    limits = {depot.id: depot.max_duration for depot in request.depots}
+    service = {customer.id: customer.service_duration or 0 for customer in request.customers}
+    for route in response.routes:
+        limit = limits[route.stops[0]]
+        duration = route.distance + sum(service[stop] for stop in route.stops[1:-1])
+        if limit and duration > limit + 1e-6:
+            raise QuantumPreparationError(
+                f"La ruta de {route.vehicle_id} dura {duration:.2f} y el límite es {limit:.2f}."
+            )
 
 
 def solve_best_quantum_candidate(
@@ -179,7 +196,9 @@ def solve_best_quantum_candidate(
             # orientan la salida, pero no forman parte del recorrido definitivo.
             response, expansion = expand_quantum_routes(
                 request, subrequests, response, max_runtime_sec=expansion_time_limit_sec,
+                distance=request.distance,
             )
+            _check_route_durations(request, response)
             preparation.update(expansion)
             candidates.append((response.total_distance, response, preparation))
         except Exception as error:
