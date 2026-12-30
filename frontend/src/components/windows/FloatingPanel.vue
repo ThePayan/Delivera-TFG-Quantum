@@ -293,15 +293,7 @@ watch(maximized, isMaximized => {
     if (!isMaximized) nextTick(keepInside)
 })
 
-watch(
-    dockCoordinates,
-    value => {
-        console.log(
-            props.panelId,
-            value
-        )
-    }
-)
+
 
 
 </script>

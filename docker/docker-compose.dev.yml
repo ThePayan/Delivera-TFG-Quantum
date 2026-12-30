@@ -100,6 +100,16 @@ services:
     expose:
       - "9091"
       - "9090"
+    
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${AUTH_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
 
     volumes:
       - ./keys:/app/keys:ro
@@ -114,6 +124,14 @@ services:
 
     restart: unless-stopped
 
+    environment:
+      MAIL_ENABLED: "true"
+      MAIL_FROM: "noreply@delivera.app"
+      MAIL_HOST: "mailpit"
+      MAIL_PORT: "1025"
+      MAIL_SMTP_AUTH: "false"
+      MAIL_SMTP_STARTTLS: "false"
+
     env_file:
       - env/.env.certs
       - env/.env.db.data
@@ -127,6 +145,15 @@ services:
     expose:
       - "9092"
       - "9093"
+    
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${DATA_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
 
     volumes:
       - ./certs/data-service:/app/certs:ro
@@ -154,6 +181,15 @@ services:
       - "8080"
       - "8081"
 
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${DELIVERA_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
     volumes:
       - ./certs/delivera-service:/app/certs:ro
     
@@ -175,6 +211,13 @@ services:
     
     volumes:
       - ./nginx/nginx.dev.conf:/etc/nginx/conf.d/default.conf:ro
+  
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    container_name: delivera_mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 
 volumes:
   delivera_pg_data_dev:

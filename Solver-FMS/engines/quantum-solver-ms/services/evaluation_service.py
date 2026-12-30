@@ -135,6 +135,19 @@ def prepare_quantum_subrequests(
     }
 
 
+def _check_route_durations(request: RoutingRequest, response: RoutingResponse) -> None:
+    """El QUBO no modela la duración: el candidato que se pasa del límite se descarta."""
+    limits = {depot.id: depot.max_duration for depot in request.depots}
+    service = {customer.id: customer.service_duration or 0 for customer in request.customers}
+    for route in response.routes:
+        limit = limits[route.stops[0]]
+        duration = route.distance + sum(service[stop] for stop in route.stops[1:-1])
+        if limit and duration > limit + 1e-6:
+            raise QuantumPreparationError(
+                f"La ruta de {route.vehicle_id} dura {duration:.2f} y el límite es {limit:.2f}."
+            )
+
+
 def solve_best_quantum_candidate(
     request: RoutingRequest,
     backend: str = "qiskit",
@@ -185,6 +198,7 @@ def solve_best_quantum_candidate(
                 request, subrequests, response, max_runtime_sec=expansion_time_limit_sec,
                 distance=request.distance,
             )
+            _check_route_durations(request, response)
             preparation.update(expansion)
             candidates.append((response.total_distance, response, preparation))
         except Exception as error:

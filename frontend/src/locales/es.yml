@@ -449,6 +449,7 @@ common:
   active: "Activo"
   deactive: "Desactivado"
   defaultValue: "Valor por defecto"
+  automatic: "Automático"
   valueType: "Tipo de valor"
   integerType: "Entero"
   numberType: "Real"
@@ -698,7 +699,6 @@ routes:
     QISKIT: Cuántico (Qiskit)
     DWAVE: Cuántico (D-Wave)
     HGS: HGS (PyVRP)
-    quantumViability: Viabilidad cuántica
   tables:
     group: Grupo
     slot: Ranura
@@ -738,20 +738,20 @@ routes:
     DWAVE:
       name: Cuántico (D-Wave)
       description: "Resolutor híbrido cuántico-clásico en la nube de D-Wave. Envía cada región al resolutor híbrido de Leap, que admite problemas mucho mayores que el simulador local. Necesita una cuenta de D-Wave; sin acceso, se usa un resolutor clásico. Experimental."
-  quantumViability:
-    analyze: Ver viabilidad cuántica
-    viable: Apto para la vía cuántica
-    notViable: No apto para la vía cuántica
-    noDepot: Sin unidad asignada dentro del radio máximo, así que no se puede analizar.
-    noDepotSummary: "{noDepot} grupos no tienen ninguna unidad dentro del radio máximo y no se analizan (en gris en el mapa)."
-    summary: "{viable} de {analyzed} grupos pasan el filtro cuántico. Solo es el filtro inicial: no comprueba si caben en los qubits disponibles."
-    panelTitle: Viabilidad cuántica
-    empty: Pulsa "Ver viabilidad cuántica" después de agrupar para analizar los grupos.
-    hint: "Un grupo es apto si pasa los tres umbrales. En rojo, el que falla. Pulsa una fila para verlo en el mapa."
-    verdict: Veredicto
+    RANDOM:
+      name: Aleatorio
+  validation:
+    check: Comprobar
+    panelTitle: Comprobación
+    empty: Marca los solvers de cada ranura y pulsa "Comprobar" para saber antes de ejecutar si pueden resolverla con los parámetros configurados.
+    summary: "{checked} comprobaciones: {ok} aptas, {warning} con avisos, {error} con errores, {noDepot} sin unidad y {failed} sin respuesta."
+    hint: Se comprueba con los parámetros de cada solver. Si cambias los parámetros o los grupos hay que volver a comprobar. Pulsa una fila para verla en el mapa.
+    quantumHint: "En los solvers cuánticos, G, Tc y S son los indicadores del filtro de viabilidad (en rojo, el que falla). Si no lo pasa, se resolverá con el método clásico (PyVRP). No comprueba si cabe en los qubits disponibles."
     status:
-      viable: Apto
-      notViable: No apto
+      ok: Apto
+      warning: Con avisos
+      error: No puede
+      failed: Sin respuesta
       noDepot: Sin unidad
   slot:
     title: ¿Qué es una ranura de ejecución?

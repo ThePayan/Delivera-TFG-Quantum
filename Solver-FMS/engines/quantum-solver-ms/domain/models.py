@@ -22,6 +22,8 @@ class NodeDto(BaseModel):
 class CustomerDto(NodeDto):
     """Representa a un cliente del CVRP o un Súper-Cliente."""
     demand: int = Field(..., description="Demanda del cliente (qi)")
+    service_duration: Optional[float] = Field(default=None, ge=0, description=(
+        "Tiempo de servicio, en las unidades de max_duration. Ausente es 0"))
     
     # Campo opcional para almacenar el sub-grafo interno si este nodo es un Súper-Cliente.
     # Permite reconstruir la ruta sobre los clientes originales después del coarse-graining,
@@ -30,7 +32,8 @@ class CustomerDto(NodeDto):
 
 class DepotDto(NodeDto):
     """Representa el depósito de origen y retorno."""
-    pass
+    max_duration: Optional[float] = Field(default=None, ge=0, description=(
+        "Duración máxima de una ruta de este depósito. Ausente o 0 es sin límite"))
 
 class VehicleDto(BaseModel):
     """Características de la flota homogénea o heterogénea."""

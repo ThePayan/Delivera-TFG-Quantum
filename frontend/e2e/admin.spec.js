@@ -49,7 +49,11 @@ test('admin dashboard shows metrics and organizations', { tag: '@admin' }, async
   await page.route('**/api/v2/admin/units', route => route.fulfill({ json: [] }))
   await page.route('**/api/v2/admin/routes', route => route.fulfill({ json: [] }))
   await page.route('**/api/v2/admin/activity/orders-by-day**', route => route.fulfill({ json: [] }))
-
+  await page.route('**/api/v2/admin/activity/orders', route =>  route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    json: 42,
+  }))
   await page.goto('/admin')
 
   // Metrics chips

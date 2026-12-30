@@ -10,7 +10,6 @@ import { ref } from 'vue';
 import DockBar  from '@/components/windows/DockBar.vue';
 import { useSmartTranslation } from '@/composables/useSmartTranslation.js';
 import ParamsRender from '@/components/paramsRenderer/ParamsRender.vue';
-import { useParamBuilder } from '@/composables/useParamBuilder.js';
 import ErrorCard from '@/components/errorCard/ErrorCard.vue';
 import CollapsibleSection from '@/components/collapsibleSection/CollapsibleSection.vue';
 
@@ -18,7 +17,6 @@ import CollapsibleSection from '@/components/collapsibleSection/CollapsibleSecti
 
 const { t, te } = useI18n()
 const { getDisplayName} = useSmartTranslation()
-const {build} = useParamBuilder()
 const {
         mapEl,
         currentPhase,
@@ -31,7 +29,6 @@ const {
         dataModes,
         groupingParams,
         groupingNormalSelectors,
-        solvers,
         solverParams, // TODO :)
         selectedSolversId,
         selectedDataModeId,
@@ -54,10 +51,8 @@ const {
         selectPhase,
         showGroupDatatable,
         canGoToPhase,
-        allowNextPhases,
         selectMode,
         showModeSelector,
-        disableSelection,
         getSolverNames,
         showSolverSelector,
         runSolvers,
@@ -76,21 +71,32 @@ const {
         getAvailableSlots,
         toggleCatalog,
         showCustomSection,
-        analyzingViability,
-        viabilitySummary,
-        viabilityRows,
-        runViabilityAnalysis,
-        zoomToGroup,
+        updateSolverValues,
+        validating,
+        validationRows,
+        validationSolvers,
+        validationMessages,
+        validationSummary,
+        runValidation,
+        zoomToSlot,
 
 
     } = useRoutes()
 
-    // El panel de viabilidad se abre solo al terminar el análisis.
-    const viabilityPanel = ref(null)
+    // El panel de comprobación se abre solo al terminar.
+    const validationPanel = ref(null)
 
-    async function analyzeAndShowViability() {
-        await runViabilityAnalysis()
-        viabilityPanel.value?.restore()
+    async function checkAndShow() {
+        await runValidation()
+        validationPanel.value?.restore()
+    }
+
+    const VALIDATION_ICONS = {
+        ok: 'pi pi-check',
+        warning: 'pi pi-exclamation-triangle',
+        error: 'pi pi-times',
+        failed: 'pi pi-question',
+        noDepot: 'pi pi-minus',
     }
 
     function formatIndicator(value) {
@@ -431,14 +437,6 @@ const {
                                 :aria-label="`${(!showCatalog? t('routes.show') : t('routes.hide'))} ${t('routes.catalog')}`"
                                 @click="toggleCatalog()"
                             />
-                                <PButton
-                                    :label="t('routes.quantumViability.analyze')"
-                                    icon="pi pi-microchip"
-                                    severity="secondary"
-                                    :loading="analyzingViability"
-                                    :aria-label="t('routes.quantumViability.analyze')"
-                                    @click="analyzeAndShowViability()"
-                                />
                             </div>
                         </div>
                     </div>
@@ -497,6 +495,15 @@ const {
                             </DataTable>
                             <div class="execute-panel">
                                 <PButton
+                                        class="check-button"
+                                        severity="secondary"
+                                        :label="t('routes.validation.check')"
+                                        icon="pi pi-check-square"
+                                        :loading="validating"
+                                        :aria-label="t('routes.validation.check')"
+                                        @click="checkAndShow()"
+                                    />
+                                <PButton
                                         class="execute-button"
                                         severity="success"
                                         :label="t('routes.execute')"
@@ -526,61 +533,73 @@ const {
 
             </FloatingPanel>
             <FloatingPanel
-                ref="viabilityPanel"
-                :title="t('routes.quantumViability.panelTitle')"
-                :panel-id="'QuantumViability'"
-                :display-name="t('routes.quantumViability.panelTitle')"
-                :icon="'pi pi-microchip'"
+                ref="validationPanel"
+                :title="t('routes.validation.panelTitle')"
+                :panel-id="'Validation'"
+                :display-name="t('routes.validation.panelTitle')"
+                :icon="'pi pi-check-square'"
                 :initial-x="560"
                 :initial-y="80"
             >
-                <p v-if="!viabilityRows.length" class="quantum-viability-summary">
-                    {{ t('routes.quantumViability.empty') }}
+                <p v-if="!validationRows.length" class="validation-summary">
+                    {{ t('routes.validation.empty') }}
                 </p>
                 <template v-else>
-                    <p v-if="viabilitySummary.analyzed" class="quantum-viability-summary">
-                        {{ t('routes.quantumViability.summary', viabilitySummary) }}
+                    <p class="validation-summary">
+                        {{ t('routes.validation.summary', validationSummary) }}
                     </p>
-                    <p v-if="viabilitySummary.noDepot" class="quantum-viability-summary">
-                        {{ t('routes.quantumViability.noDepotSummary', viabilitySummary) }}
-                    </p>
-                    <small class="quantum-viability-summary">{{ t('routes.quantumViability.hint') }}</small>
+                    <small class="validation-summary">{{ t('routes.validation.hint') }}</small>
                     <DataTable
-                        class="groups-table quantum-viability-table"
-                        :value="viabilityRows"
+                        class="groups-table validation-table"
+                        :value="validationRows"
                         dataKey="id"
                         stripedRows
                         rowHover
                         scrollable
                         scrollHeight="320px"
-                        @row-click="e => zoomToGroup(e.data.id)"
+                        @row-click="e => zoomToSlot(e.data.id)"
                     >
-                        <Column field="id" :header="t('routes.tables.group')"/>
-                        <Column field="customerCount" :header="t('routes.tables.clients')"/>
-                        <Column field="totalDemand" :header="t('routes.tables.demand')">
-                            <template #body="{ data }">
-                                {{ data.totalDemand ?? '-' }}
-                            </template>
-                        </Column>
-                        <Column :header="t('routes.quantumViability.verdict')">
-                            <template #body="{ data }">
-                                <span :class="['viability-badge', `viability-${data.status}`]">
-                                    {{ t(`routes.quantumViability.status.${data.status}`) }}
-                                </span>
-                            </template>
-                        </Column>
+                        <Column field="id" :header="t('routes.tables.slot')"/>
+                        <Column field="totalCustomers" :header="t('routes.tables.clients')"/>
                         <Column
-                            v-for="(threshold, index) in viabilityRows[0].indicators"
-                            :key="threshold.key"
-                            :header="`${threshold.label} ${threshold.limit}`"
+                            v-for="solver in validationSolvers"
+                            :key="solver"
+                            :header="t(`routes.solvers.${solver}.name`)"
                         >
                             <template #body="{ data }">
-                                <span :class="{ 'indicator-failing': data.indicators[index].failing }">
-                                    {{ formatIndicator(data.indicators[index].value) }}
-                                </span>
+                                <template v-if="data.cells[solver]">
+                                    <span :class="['validation-badge', `validation-${data.cells[solver].status}`]">
+                                        <i :class="VALIDATION_ICONS[data.cells[solver].status]" />
+                                        {{ t(`routes.validation.status.${data.cells[solver].status}`) }}
+                                    </span>
+                                    <small v-if="data.cells[solver].indicators" class="validation-indicators">
+                                        <span
+                                            v-for="indicator in data.cells[solver].indicators"
+                                            :key="indicator.key"
+                                            :class="{ 'indicator-failing': indicator.failing }"
+                                            :title="`${indicator.label} ${indicator.limit}`"
+                                        >
+                                            {{ indicator.label }} {{ formatIndicator(indicator.value) }}
+                                        </span>
+                                    </small>
+                                </template>
+                                <span v-else>-</span>
                             </template>
                         </Column>
                     </DataTable>
+                    <ul v-if="validationMessages.length" class="validation-messages">
+                        <li
+                            v-for="(item, index) in validationMessages"
+                            :key="index"
+                            :class="`validation-message-${item.level}`"
+                        >
+                            <strong>{{ t('routes.tables.slot') }} {{ item.slotId }} · {{ t(`routes.solvers.${item.solver}.name`) }}:</strong>
+                            {{ item.message }}
+                        </li>
+                    </ul>
+                    <small v-if="validationSolvers.some(solver => ['QISKIT', 'DWAVE'].includes(solver))" class="validation-summary">
+                        {{ t('routes.validation.quantumHint') }}
+                    </small>
                 </template>
             </FloatingPanel>
             <FloatingPanel
@@ -633,7 +652,9 @@ const {
                         <ParamsRender
                             :key="solver"
                             :params="params"
+                            @change="newValues => updateSolverValues(solver, newValues)"
                         />
+
                         <div v-if="params.length == 0">
                             {{"EMPTY"}}
                         </div>
