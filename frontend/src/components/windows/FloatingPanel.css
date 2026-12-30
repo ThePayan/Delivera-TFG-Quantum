@@ -43,15 +43,16 @@
     cursor: nwse-resize;
 }
 
+/* Empieza debajo de la barra de pasos, que si no tapa los botones de la cabecera. */
 .floating-panel.maximized {
 
-    top: 1rem;
+    top: 6rem;
 
     left: 1rem;
 
     width: calc(100% - 2rem);
 
-    height: calc(100% - 2rem);
+    height: calc(100% - 7rem);
 
     max-height: none;
 
@@ -64,6 +65,19 @@
     overflow: auto;
 
     height: calc(100% - 60px);
+
+}
+
+/* El dock tapa la parte de abajo: este hueco deja desplazarse hasta ver el final. */
+.floating-panel.maximized .floating-panel-body {
+
+    padding-bottom: 9rem;
+
+}
+
+.floating-panel.maximized .floating-panel-header {
+
+    cursor: default;
 
 }
 
