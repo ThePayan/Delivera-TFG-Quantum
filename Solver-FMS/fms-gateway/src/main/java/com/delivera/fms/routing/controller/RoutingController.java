@@ -4,7 +4,9 @@ import com.delivera.fms.routing.config.OpenApiExamples;
 import com.delivera.fms.routing.dto.DepotDto;
 import com.delivera.fms.routing.dto.RoutingRequest;
 import com.delivera.fms.routing.dto.RoutingResponse;
+import com.delivera.fms.routing.dto.ValidationReport;
 import com.delivera.fms.routing.service.EngineDispatcher;
+import com.delivera.fms.routing.service.SolverValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -28,9 +30,11 @@ import java.util.stream.Collectors;
 public class RoutingController {
 
     private final EngineDispatcher engineDispatcher;
+    private final SolverValidator solverValidator;
 
-    public RoutingController(EngineDispatcher engineDispatcher) {
+    public RoutingController(EngineDispatcher engineDispatcher, SolverValidator solverValidator) {
         this.engineDispatcher = engineDispatcher;
+        this.solverValidator = solverValidator;
     }
 
     @Operation(summary = "Solve a routing problem",
@@ -47,6 +51,11 @@ public class RoutingController {
                             name = "MD-CVRP solution (instance p01)",
                             description = "Actual solution of instance p01 (4 depots, 50 customers) with the GREEDY solver",
                             value = OpenApiExamples.ROUTING_RESPONSE)))
+    @ApiResponse(responseCode = "422", description = "The solver cannot solve the problem as sent "
+            + "(invalid parameters, a customer above every vehicle's capacity...). The body is the same "
+            + "report POST /validate returns",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ValidationReport.class)))
     @PostMapping("/solve")
     public ResponseEntity<RoutingResponse> solve(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -65,8 +74,25 @@ public class RoutingController {
                                             value = OpenApiExamples.SOLVE_REQUEST_TUNED)}))
             @Valid @RequestBody RoutingRequest request) {
         validateConsistency(request);
+        solverValidator.requireSolvable(request);
         RoutingResponse response = engineDispatcher.dispatch(request);
         return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "Check whether a solver can solve a problem, without solving it",
+            description = "Checks the parameters against the solver's metadata and the fleet capacity, and "
+                    + "adds the engine's own analysis when it offers one (today QISKIT and DWAVE). Errors "
+                    + "mean the solver cannot run the problem as sent, and POST /solve would answer 422 "
+                    + "with this same report; warnings do not prevent it. Answers 200 whatever the verdict.")
+    @ApiResponse(responseCode = "200", description = "Verdict, with errors and warnings",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ValidationReport.class)))
+    @ApiResponse(responseCode = "400", description = "Malformed request: inconsistent matrix or indices")
+    @ApiResponse(responseCode = "404", description = "Solver not registered or switched off")
+    @PostMapping("/validate")
+    public ResponseEntity<ValidationReport> validate(@Valid @RequestBody RoutingRequest request) {
+        validateConsistency(request);
+        return ResponseEntity.ok(solverValidator.validate(request, true));
     }
 
     @Operation(summary = "Analyse a routing problem without solving it",

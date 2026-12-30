@@ -85,7 +85,14 @@ services:
       - env/.env.jwt
       - env/.env.local
       
-
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${AUTH_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
 
     expose:
       - "80"
@@ -114,6 +121,15 @@ services:
 
     volumes:
       - ./certs/data-service:/app/certs:ro
+    
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${DATA_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
   
   delivera-service:
     image: davposmar/delivera-service:latest
@@ -131,6 +147,15 @@ services:
     expose:
       - "80"
       - "443"
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS "http://localhost:$${DELIVERA_PORT}/actuator/health" || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
 
     volumes:
       - ./certs/delivera-service:/app/certs:ro

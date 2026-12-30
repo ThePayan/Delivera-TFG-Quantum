@@ -143,6 +143,11 @@ defineExpose({ restore })
 
 function startDrag(event) {
 
+    // Ampliada ocupa todo el mapa: moverla solo podría sacarla de él.
+    if (maximized.value) {
+        return
+    }
+
     isDragging.value = true
 
     dragOffsetX.value =
@@ -293,15 +298,7 @@ watch(maximized, isMaximized => {
     if (!isMaximized) nextTick(keepInside)
 })
 
-watch(
-    dockCoordinates,
-    value => {
-        console.log(
-            props.panelId,
-            value
-        )
-    }
-)
+
 
 
 </script>
@@ -330,8 +327,8 @@ watch(
             maximized
         }"
         :style="{
-            left: `${posX}px`,
-            top: `${posY}px`,
+            left: maximized ? undefined : `${posX}px`,
+            top: maximized ? undefined : `${posY}px`,
             zIndex
         }"
         @mousedown="bringToFront"

@@ -9,7 +9,7 @@ import {
   
 import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM_REGION } from '@/constants/map'
 import L from 'leaflet'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, markRaw, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -48,65 +48,40 @@ export function useRoutesMap() {
 
 
 
-    function addSolutionLayer({slotId, routeId, solverType, layer}) {
-        if (!layersBySlot.value[slotId]) {
-            layersBySlot.value = {
-                ...layersBySlot.value, 
-                [slotId] : {}
-            }
-        }
-        const slotEntry = layersBySlot.value[slotId]
-        if (!slotEntry[solverType]) {
-            slotEntry[solverType] = {
-                root: initLayer(),
-                routes: []
-            }
-        }
-        layer.addTo(slotEntry[solverType].root)
-        slotEntry[solverType].routes.push({id: routeId, layer: layer})
-        
+    // Prepara la capa de un solver en una ranura y la enseña ya en el mapa. Si se repite
+    // el solver se reutiliza vacía, para no duplicarla en el selector de capas.
+    function startSolution({map, layerOverlay, slotId, solverType}) {
+        const previous = layersBySlot.value[slotId]?.[solverType]
+        const solution = markRaw({ root: previous?.root ?? initLayer() })
         layersBySlot.value = {
-            ...layersBySlot.value, 
-            [slotId] : slotEntry
+            ...layersBySlot.value,
+            [slotId]: { ...layersBySlot.value[slotId], [solverType]: solution }
         }
+        if (previous) {
+            solution.root.clearLayers()
+        } else {
+            solution.root.addTo(map)
+            addlayer(
+                layerOverlay,
+                solution.root,
+                `${t(`routes.layers.${solverType}`)}-${t(`routes.tables.slot`)} ${slotId}`)
+        }
+        return solution
     }
 
-    function getRootAndSolverBySlotList() {
-        return Object.entries(layersBySlot.value).map(([k,v]) => {
-            return {
-                slotId: k, 
-                solutions: Object.entries(v).map(([k1,v1]) => {
-                    return { solverType: k1, root: v1.root}
-                }) 
+    function clearSolution({slotId, solverType}) {
+        layersBySlot.value[slotId]?.[solverType]?.root.clearLayers()
+    }
+
+    function clearSolutions({layerOverlay}) {
+        for (const solutions of Object.values(layersBySlot.value)) {
+            for (const {root} of Object.values(solutions)) {
+                root.remove()
+                layerOverlay.removeLayer(root)
             }
-        })
-    }
-
-
-    function addRootSolutionToMap({map, layerOverlay}) {
-        if (map == null || layerOverlay == null) return;
-
-        const RootAndSolverBySlot =  getRootAndSolverBySlotList()
-
-        RootAndSolverBySlot.forEach( ({slotId, solutions}) => {
-            solutions.forEach( ({solverType, root}) => {
-                root.addTo(map)
-                addlayer(
-                    layerOverlay, 
-                    root,
-                    `${t(`routes.layers.${solverType}`)}-${t(`routes.tables.slot`)} ${slotId}`)
-            })
-        })
-    }
-
-    function unmountRootLayer({layerOverlay}) {
-        getRootAndSolverBySlotList()
-            .forEach(({slotId, solutions}) => {
-                solutions.forEach(({solverType, root}) => {
-                    root.remove()
-                    layerOverlay.removeLayer(root)
-                })
-            }) 
+        }
+        layersBySlot.value = {}
+        realCostBySlot.value = {}
     }
 
 
@@ -258,8 +233,11 @@ export function useRoutesMap() {
         customers, 
         depots, 
         solverType,
-        slotId
+        slotId,
+        map,
+        layerOverlay
     }) {
+        const solution = startSolution({map, layerOverlay, slotId, solverType})
         const customersById = getCoordinatesByElemetId(customers)
         const depotsById = getCoordinatesByElemetId(depots)
         const addRoutesPromises = []
@@ -305,13 +283,15 @@ export function useRoutesMap() {
                         }
                     )
                 )
-                addSolutionLayer({slotId, routeId: routeIndx, solverType, layer})
+                layer.addTo(solution.root)
 
                 routeIndx++
             }
         }
         
         await Promise.all(addRoutesPromises)
+        // Mientras respondía OSRM han podido cambiar los datos o repetirse el solver.
+        if (layersBySlot.value[slotId]?.[solverType] !== solution) return
         accumulateRealCostBySlotAndSolver({slotId, solverType, routeMetrics})
     }
 
@@ -348,8 +328,8 @@ export function useRoutesMap() {
         addDepots, 
         drawRoutes,
         unmountMap,
-        addRootSolutionToMap,
-        unmountRootLayer,
+        clearSolution,
+        clearSolutions,
         benchmarkAccumulateRealCostBySlotAndSolver
     }
 }

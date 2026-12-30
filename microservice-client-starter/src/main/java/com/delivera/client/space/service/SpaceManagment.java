@@ -80,7 +80,7 @@ public class SpaceManagment {
             && withConsumption.getError().getMessage().equals("FEATURE_NOT_FOUND");
 
         if (!isError && !withConsumption.getEval()) {
-            spaceClient.features.revertEvaluation(userId, featureId, true);
+            spaceClient.features.revertConsumption(userId, featureId, withConsumption.getConsumptionId());
             throw new SpaceValidationException(resource);
         }else if (unexistingFeature){
             log.warn("FEATURE_NOT_FOUND: {} is not in the pricing",withConsumption.getError());

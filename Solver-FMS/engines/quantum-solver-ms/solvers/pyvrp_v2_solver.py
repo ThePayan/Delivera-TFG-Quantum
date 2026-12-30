@@ -46,10 +46,14 @@ def _validate_request(request: RoutingRequestStd) -> None:
             raise ValueError("Cada vehículo necesita un depósito existente y capacidad positiva.")
     if any(customer.demand <= 0 for customer in request.customers):
         raise ValueError("La demanda de cada cliente debe ser positiva.")
-    if any(depot.max_duration for depot in request.depots) or any(
-        customer.service_duration for customer in request.customers
-    ):
-        raise ValueError("Este solver todavía no admite maxDuration ni serviceDuration distintos de cero.")
+
+
+def _scaled_duration(value: float) -> int:
+    """Redondea hacia arriba para que ninguna ruta supere el límite por el redondeo.
+
+    El margen evita que el error de coma flotante encarezca un valor que ya es exacto.
+    """
+    return math.ceil(value * DISTANCE_SCALE - 1e-6)
 
 
 def use_matrix_or_default(model: Model, location_by_matrix_index: dict,
@@ -77,6 +81,7 @@ def use_matrix_or_default(model: Model, location_by_matrix_index: dict,
             model.add_edge(
                 location_by_matrix_index[i], location_by_matrix_index[j],
                 distance=round(distance * DISTANCE_SCALE),
+                duration=_scaled_duration(distance),
             )
     return matrix
 
@@ -164,6 +169,9 @@ def solve_hgs_adc(
                 capacity=capacity,
                 start_depot=model_depot,
                 end_depot=model_depot,
+                # El límite es de cada ruta. Los viajes adicionales son otras rutas para PyVRP.
+                shift_duration=math.floor(depot.max_duration * DISTANCE_SCALE + 1e-6)
+                if depot.max_duration else MAX_VALUE,
             )
             type_depots[type_index] = depot
             type_capacities[type_index] = capacity
@@ -177,7 +185,8 @@ def solve_hgs_adc(
     for customer in request.customers:
         location = model.add_location(x=customer.lng, y=customer.lat)
         locations[customer.matrix_index] = location
-        model.add_client(location=location, delivery=customer.demand)
+        model.add_client(location=location, delivery=customer.demand,
+                         service_duration=_scaled_duration(customer.service_duration or 0))
     matrix = use_matrix_or_default(model, locations, request)
     if not request.customers:
         return response([])
@@ -190,7 +199,7 @@ def solve_hgs_adc(
     ))
     result = model.solve(stop=MaxRuntime(max_runtime_sec), seed=seed, display=False, params=params)
     if not result.is_feasible():
-        return response([], "No se encontró una solución factible con la flota, el límite de viajes y el tiempo indicados.")
+        return response([], "No se encontró una solución factible con la flota, la duración máxima, el límite de viajes y el tiempo indicados.")
 
     routes = []
     visited = []
